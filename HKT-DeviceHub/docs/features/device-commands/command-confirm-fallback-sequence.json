@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "生效确认与三层兜底",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [1085, 480],
+    "views": [
+      { "id": "confirm", "label": "回读确认", "focus": ["tracker", "ns", "devicehub", "livestock"], "note": "回读比对通过才写「当前间隔」权威值。" },
+      { "id": "fallback", "label": "失败兜底", "focus": ["tracker", "devicehub", "livestock"], "note": "静默失败必须被 TTL 与告警显性化。" }
+    ]
+  },
+  "participants": [
+    { "id": "tracker", "type": "external", "label": "追踪器", "sublabel": "Class A" },
+    { "id": "ns", "type": "cloud", "label": "LoRaWAN NS", "sublabel": "上行通道" },
+    { "id": "devicehub", "type": "backend", "label": "DeviceHub", "sublabel": "命令编排" },
+    { "id": "livestock", "type": "backend", "label": "livestock", "sublabel": "业务后端" },
+    { "id": "app", "type": "external", "label": "牧工 App", "sublabel": "操作端" }
+  ],
+  "segments": [
+    { "from": 96, "to": 242, "label": "回读确认（真正生效）" },
+    { "from": 250, "to": 405, "label": "失败兜底（显性化）" }
+  ],
+  "messages": [
+    { "from": "tracker", "to": "ns", "y": 160, "label": "周期上行携带 0x39 当前配置", "note": "固件从 FLASH 回读快照，随周期帧一起上报" },
+    { "from": "ns", "to": "devicehub", "y": 198, "label": "上行遥测（回读帧）", "variant": "dashed" },
+    { "from": "devicehub", "to": "livestock", "y": 236, "label": "CONFIRMED：回读 = 目标值", "variant": "emphasis", "note": "比对通过才写 expected_report_interval_seconds（「当前间隔」权威值）" },
+    { "from": "livestock", "to": "app", "y": 274, "label": "「当前间隔」已更新为 10 分钟" },
+    { "from": "tracker", "to": "ns", "y": 312, "label": "若校验失败：静默丢弃（仅本地日志）", "variant": "dashed", "note": "非法值无任何回执，平台无法直接感知" },
+    { "from": "devicehub", "to": "livestock", "y": 350, "label": "TTL 到期 → EXPIRED + 告警", "variant": "dashed", "note": "等待期内未确认，失败必须可见，不允许无声消失" },
+    { "from": "livestock", "to": "devicehub", "y": 388, "label": "新间隔命令作废排队中的旧命令（supersede）" }
+  ],
+  "activations": [
+    { "participant": "tracker", "from": 154, "to": 318, "type": "external" },
+    { "participant": "ns", "from": 154, "to": 206, "type": "cloud" },
+    { "participant": "devicehub", "from": 192, "to": 242, "type": "backend" },
+    { "participant": "livestock", "from": 230, "to": 280, "type": "backend" },
+    { "participant": "app", "from": 268, "to": 280, "type": "external" },
+    { "participant": "devicehub", "from": 344, "to": 356, "type": "backend" },
+    { "participant": "livestock", "from": 344, "to": 356, "type": "backend" },
+    { "participant": "livestock", "from": 382, "to": 394, "type": "backend" },
+    { "participant": "devicehub", "from": 382, "to": 394, "type": "backend" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "CONFIRMED 的判据", "items": ["0x39 回读快照 = 目标值，才算真正生效", "通过后回写「当前间隔」权威值，查询都读它"] },
+    { "dot": "orange", "title": "三层兜底", "items": ["TTL 过期：未确认的命令以 EXPIRED + 告警显性化", "supersede：新命令作废排队中的旧命令，防旧配置晚到覆盖"] }
+  ]
+}

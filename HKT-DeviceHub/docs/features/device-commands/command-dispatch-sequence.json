@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "命令下发主旅程：排队与投递",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1085,
+      480
+    ],
+    "views": [
+      {
+        "id": "accept",
+        "label": "受理",
+        "focus": [
+          "app",
+          "livestock",
+          "devicehub"
+        ],
+        "note": "命令先落库排队，界面立即返回，不等设备。"
+      },
+      {
+        "id": "dispatch",
+        "label": "投递",
+        "focus": [
+          "devicehub",
+          "tb",
+          "ns",
+          "tracker"
+        ],
+        "note": "Class A 只有设备上行后才开接收窗，命令在网侧排队等待。"
+      }
+    ]
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "external",
+      "label": "牧工 App",
+      "sublabel": "操作端"
+    },
+    {
+      "id": "livestock",
+      "type": "backend",
+      "label": "livestock",
+      "sublabel": "业务后端"
+    },
+    {
+      "id": "devicehub",
+      "type": "backend",
+      "label": "DeviceHub",
+      "sublabel": "命令编排"
+    },
+    {
+      "id": "tb",
+      "type": "cloud",
+      "label": "ThingsBoard",
+      "sublabel": "持久 RPC"
+    },
+    {
+      "id": "ns",
+      "type": "cloud",
+      "label": "LoRaWAN NS",
+      "sublabel": "下行队列"
+    },
+    {
+      "id": "tracker",
+      "type": "external",
+      "label": "追踪器",
+      "sublabel": "Class A"
+    }
+  ],
+  "segments": [
+    {
+      "from": 96,
+      "to": 242,
+      "label": "受理与排队"
+    },
+    {
+      "from": 250,
+      "to": 405,
+      "label": "投递与设备应答"
+    }
+  ],
+  "messages": [
+    {
+      "from": "app",
+      "to": "livestock",
+      "y": 160,
+      "label": "设置上报间隔 10 分钟",
+      "variant": "emphasis"
+    },
+    {
+      "from": "livestock",
+      "to": "devicehub",
+      "y": 198,
+      "label": "POST setReportConfig",
+      "note": "10~1440 分钟；每设备 FIFO 排队，新命令作废排队中的旧命令"
+    },
+    {
+      "from": "devicehub",
+      "to": "livestock",
+      "y": 236,
+      "label": "202 + commandId",
+      "variant": "return"
+    },
+    {
+      "from": "devicehub",
+      "to": "tb",
+      "y": 274,
+      "label": "POST /api/v2/rpc 持久化 RPC",
+      "variant": "emphasis",
+      "note": "只有队头命令才投递；持久 RPC 自带队列、TTL、重试，设备唤醒即经 NS 下发"
+    },
+    {
+      "from": "tracker",
+      "to": "ns",
+      "y": 312,
+      "label": "周期上行（打开接收窗）"
+    },
+    {
+      "from": "ns",
+      "to": "tracker",
+      "y": 350,
+      "label": "下发 0x39 配置帧（confirmed）",
+      "variant": "emphasis"
+    },
+    {
+      "from": "tracker",
+      "to": "ns",
+      "y": 388,
+      "label": "ACK 帧（帧已收 ≠ 生效）",
+      "variant": "return",
+      "note": "ACK 不含命令标识，只证明收到帧"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "livestock",
+      "from": 154,
+      "to": 242,
+      "type": "backend"
+    },
+    {
+      "participant": "devicehub",
+      "from": 192,
+      "to": 242,
+      "type": "backend"
+    },
+    {
+      "participant": "devicehub",
+      "from": 268,
+      "to": 280,
+      "type": "backend"
+    },
+    {
+      "participant": "tb",
+      "from": 268,
+      "to": 280,
+      "type": "cloud"
+    },
+    {
+      "participant": "ns",
+      "from": 304,
+      "to": 396,
+      "type": "cloud"
+    },
+    {
+      "participant": "tracker",
+      "from": 304,
+      "to": 396,
+      "type": "external"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "为什么不能立即生效",
+      "items": [
+        "Class A 设备只有上行后才短暂打开接收窗",
+        "命令在网侧排队，最长等一个上报周期（默认 30 分钟）"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "ACK 只代表「帧已收」",
+      "items": [
+        "固件校验失败会静默丢弃，无任何回执",
+        "ACKED ≠ 生效，回读比对才是判据（见第二张图）"
+      ]
+    }
+  ]
+}
