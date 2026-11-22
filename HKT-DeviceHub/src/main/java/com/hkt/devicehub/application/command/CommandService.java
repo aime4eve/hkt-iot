@@ -397,9 +397,15 @@ public class CommandService {
         long rowOffset = offset == null || offset < 0 ? 0 : offset;
         Pageable pageable = new OffsetPageRequest(pageSize, rowOffset,
                 Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))); // D1: stable pagination on same-millisecond rows
-        return statuses == null || statuses.isEmpty()
-                ? commandRepository.searchAll(project, deviceId, command, from, to, pageable)
-                : commandRepository.searchAllWithStatuses(project, deviceId, command, from, to, statuses, pageable);
+        // native queries take the project as a string (bound alongside the
+        // explicit CASTs — D3 real-DB gate: JPQL null-bound timestamps broke
+        // Postgres with 42P18)
+        Collection<String> statusNames = statuses == null || statuses.isEmpty()
+                ? null : statuses.stream().map(Enum::name).toList();
+        return statusNames == null
+                ? commandRepository.searchAll(project.name(), deviceId, command, from, to, pageable)
+                : commandRepository.searchAllWithStatuses(project.name(), deviceId, command, from, to,
+                        statusNames, pageable);
     }
 
     /**

@@ -694,7 +694,9 @@ class CommandServiceTest {
         assertEquals(20, degenerate.getPageSize());
         // Newest first, always.
         assertEquals(org.springframework.data.domain.Sort.by(
-                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"), defaulted.getSort());
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
+                .and(org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "id")), defaulted.getSort());
     }
 
     @Test
@@ -762,7 +764,7 @@ class CommandServiceTest {
         verify(deviceRepository, never()).findById(anyLong());
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(commandRepository).searchAll(
-                org.mockito.ArgumentMatchers.eq(DeviceProject.LIVESTOCK),
+                org.mockito.ArgumentMatchers.eq("LIVESTOCK"),
                 org.mockito.ArgumentMatchers.eq(42L),
                 org.mockito.ArgumentMatchers.eq("setTimeSync"),
                 org.mockito.ArgumentMatchers.eq(Instant.parse("2026-01-01T00:00:00Z")),
@@ -771,7 +773,9 @@ class CommandServiceTest {
         assertEquals(20, pageable.getValue().getPageSize());
         assertEquals(0, pageable.getValue().getOffset());
         assertEquals(org.springframework.data.domain.Sort.by(
-                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"), pageable.getValue().getSort());
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
+                .and(org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "id")), pageable.getValue().getSort());
         verify(commandRepository, never()).searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -785,12 +789,12 @@ class CommandServiceTest {
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(commandRepository).searchAllWithStatuses(
-                org.mockito.ArgumentMatchers.eq(DeviceProject.LIVESTOCK),
+                org.mockito.ArgumentMatchers.eq("LIVESTOCK"),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
-                org.mockito.ArgumentMatchers.eq(List.of(DeviceCommandStatus.FAILED, DeviceCommandStatus.EXPIRED)),
+                org.mockito.ArgumentMatchers.eq(List.of("FAILED", "EXPIRED")),
                 pageable.capture());
         assertEquals(100, pageable.getValue().getPageSize());
         assertEquals(0, pageable.getValue().getOffset());
@@ -804,7 +808,7 @@ class CommandServiceTest {
         service.listAll("LIVESTOCK", null, null, Set.of(), null, null, null, null);
 
         verify(commandRepository).searchAll(
-                org.mockito.ArgumentMatchers.eq(DeviceProject.LIVESTOCK),
+                org.mockito.ArgumentMatchers.eq("LIVESTOCK"),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
@@ -835,6 +839,8 @@ class CommandServiceTest {
         assertEquals(20, degenerate.getPageSize());
         // Newest first, always.
         assertEquals(org.springframework.data.domain.Sort.by(
-                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"), defaulted.getSort());
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
+                .and(org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "id")), defaulted.getSort());
     }
 }

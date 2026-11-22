@@ -62,15 +62,34 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
      * cross-project existence. Sort rides on the {@link Pageable}
      * (createdAt DESC, {@code OffsetPageRequest}).</p>
      */
-    @Query("""
-            SELECT c FROM DeviceCommand c, RegisteredDevice d
-            WHERE c.deviceId = d.id AND d.project = :project
-              AND (:deviceId IS NULL OR c.deviceId = :deviceId)
-              AND (:command IS NULL OR c.command = :command)
-              AND (:createdFrom IS NULL OR c.createdAt >= :createdFrom)
-              AND (:createdTo IS NULL OR c.createdAt <= :createdTo)
-            """)
-    Page<DeviceCommand> searchAll(@Param("project") DeviceProject project,
+    /**
+     * Global ops list (Task 9 A 案). NATIVE query with explicit
+     * {@code CAST(:x AS type)} — MR-4 review D3 real-DB gate caught the JPQL
+     * form failing on Postgres with 42P18 "could not determine data type of
+     * parameter": a NULL-bound timestamp/long parameter inside
+     * {@code (? IS NULL OR …)} gives the driver nothing to infer the type
+     * from (mock tests can never surface this). The CAST pins the type
+     * regardless of the binding. Count query mirrors the filters.
+     */
+    @Query(value = """
+            SELECT c.* FROM device_commands c JOIN registered_devices d ON c.device_id = d.id
+            WHERE d.project = :project
+              AND (CAST(:deviceId AS bigint) IS NULL OR c.device_id = :deviceId)
+              AND (CAST(:command AS text) IS NULL OR c.command = :command)
+              AND (CAST(:createdFrom AS timestamptz) IS NULL OR c.created_at >= :createdFrom)
+              AND (CAST(:createdTo AS timestamptz) IS NULL OR c.created_at <= :createdTo)
+            ORDER BY c.created_at DESC, c.id DESC
+            """,
+            countQuery = """
+            SELECT count(*) FROM device_commands c JOIN registered_devices d ON c.device_id = d.id
+            WHERE d.project = :project
+              AND (CAST(:deviceId AS bigint) IS NULL OR c.device_id = :deviceId)
+              AND (CAST(:command AS text) IS NULL OR c.command = :command)
+              AND (CAST(:createdFrom AS timestamptz) IS NULL OR c.created_at >= :createdFrom)
+              AND (CAST(:createdTo AS timestamptz) IS NULL OR c.created_at <= :createdTo)
+            """,
+            nativeQuery = true)
+    Page<DeviceCommand> searchAll(@Param("project") String project,
                                   @Param("deviceId") Long deviceId,
                                   @Param("command") String command,
                                   @Param("createdFrom") Instant createdFrom,
@@ -78,28 +97,37 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
                                   Pageable pageable);
 
     /**
-     * Status-filtered variant of {@link #searchAll}. The status collection
-     * cannot use the {@code (:x IS NULL OR …)} shape (an IN predicate has no
-     * null binding and an empty collection renders invalid SQL
-     * {@code in ()}), so — exactly like the paired per-device finders above —
-     * the service picks this method only when the filter is non-empty, and
-     * the collection is guaranteed non-empty here.
+     * Status-filtered variant of {@link #searchAll} (same native+CAST
+     * treatment; the status collection cannot use the {@code (:x IS NULL OR
+     * …)} shape — an IN predicate has no null binding, so the service picks
+     * this method only when the filter is non-empty).
      */
-    @Query("""
-            SELECT c FROM DeviceCommand c, RegisteredDevice d
-            WHERE c.deviceId = d.id AND d.project = :project
-              AND (:deviceId IS NULL OR c.deviceId = :deviceId)
-              AND (:command IS NULL OR c.command = :command)
-              AND (:createdFrom IS NULL OR c.createdAt >= :createdFrom)
-              AND (:createdTo IS NULL OR c.createdAt <= :createdTo)
-              AND c.status IN :statuses
-            """)
-    Page<DeviceCommand> searchAllWithStatuses(@Param("project") DeviceProject project,
+    @Query(value = """
+            SELECT c.* FROM device_commands c JOIN registered_devices d ON c.device_id = d.id
+            WHERE d.project = :project
+              AND (CAST(:deviceId AS bigint) IS NULL OR c.device_id = :deviceId)
+              AND (CAST(:command AS text) IS NULL OR c.command = :command)
+              AND (CAST(:createdFrom AS timestamptz) IS NULL OR c.created_at >= :createdFrom)
+              AND (CAST(:createdTo AS timestamptz) IS NULL OR c.created_at <= :createdTo)
+              AND c.status IN (:statuses)
+            ORDER BY c.created_at DESC, c.id DESC
+            """,
+            countQuery = """
+            SELECT count(*) FROM device_commands c JOIN registered_devices d ON c.device_id = d.id
+            WHERE d.project = :project
+              AND (CAST(:deviceId AS bigint) IS NULL OR c.device_id = :deviceId)
+              AND (CAST(:command AS text) IS NULL OR c.command = :command)
+              AND (CAST(:createdFrom AS timestamptz) IS NULL OR c.created_at >= :createdFrom)
+              AND (CAST(:createdTo AS timestamptz) IS NULL OR c.created_at <= :createdTo)
+              AND c.status IN (:statuses)
+            """,
+            nativeQuery = true)
+    Page<DeviceCommand> searchAllWithStatuses(@Param("project") String project,
                                               @Param("deviceId") Long deviceId,
                                               @Param("command") String command,
                                               @Param("createdFrom") Instant createdFrom,
                                               @Param("createdTo") Instant createdTo,
-                                              @Param("statuses") Collection<DeviceCommandStatus> statuses,
+                                              @Param("statuses") Collection<String> statuses,
                                               Pageable pageable);
 
     /** Lookup by ThingsBoard persistent RPC id (uses idx_device_commands_tbrpc). */
