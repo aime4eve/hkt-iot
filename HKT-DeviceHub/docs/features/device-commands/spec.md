@@ -163,7 +163,9 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 
 `registered_devices.expected_report_interval_seconds` 是唯一权威源：
 
-### 5.6 失败通知支持边界（v2.3 增补，m00902 用户裁决）
+### 5.6 通知与运维告警（v2.3→v2.5：m00902 失败通知 + m00936 系统化告警监控）
+
+**视角定调（m00936）**：DeviceHub 是物联网通讯层平台、运维管理工具、研发团队对平台的维护窗口——告警监控按"平台运维窗口"标准系统化，不止服务命令模块。
 
 DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系），通知功能按"谁消费谁通知"分层：
 
@@ -176,7 +178,13 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 - **一期拉模式**：② 的轮询即通知触发源，零新链路（App 发起的命令本就在轮询三态，终态瞬间即告警）。
 - **推模式预留不作一期**：新 MQ topic（如 `DEVICEHUB_COMMAND_STATUS`）属 Topic 契约变更，受根 AGENTS.md 约束须用户单独裁决；控制台/API 发起的命令（无 ② 轮询会话）一期由 console 徽标兜底观测。
 
-**飞书群机器人通知（v2.4 增补，m00923 用户裁决，① 侧 ops 通道）**——两仓均无既有飞书集成，本期新建最小闭环：
+**通知通道（v2.4→v2.5：抽象 + 钉钉）**——工程仓/知识库检索结论：DeviceHub、livestock-server、wiki-iot、03-biz-ops 均无既有飞书/钉钉工程集成（biz-ops 的钉钉仅 OA 审批 Excel 数据源，无 webhook），故新建通道抽象，双 IM 并列：
+
+- `AlarmNotifier` 接口（`send(AlarmEvent)`）；实现 **FeishuNotifier / DingTalkNotifier** + LoggingNotifier（常开，审计底线）。通道独立配置独立开关，可同时启用。
+- 飞书 API 事实：POST 完整 hook URL，`{"msg_type":"text","content":{"text":"..."}}`；签名机器人 timestamp+sign（HMAC-SHA256→base64）；@全体 `<at user_id="all"></at>`。
+- 钉钉 API 事实：POST `https://oapi.dingtalk.com/robot/send?access_token=…&timestamp=…&sign=…`，`{"msgtype":"markdown","markdown":{"title":"…","text":"…"}}`；sign=base64(HMAC-SHA256(secret, `timestamp+"\n"+secret`)) URL 编码；官方限频 20 条/min；@全体 `{"at":{"isAtAll":true}}`。
+- 配置命名空间 `command.notify.feishu.*` 迁移为 `alarm.notify.feishu.*` / `alarm.notify.dingtalk.*`（enabled 默认 false / webhook-url 走 Nacos/环境变量不落仓库 / sign-secret 可选 / max-per-minute 默认 10，低于钉钉官方 20 限频）。
+- 原 v2.4 飞书设计要点（转换触发天然去重、异步单线程、失败仅 WARN 不碰状态机、聚合防刷屏）沿用并升格为通道框架通用语义。
 
 - **触发**：状态机进入终态 FAILED / EXPIRED 时（与 ② 告警同集合；UNACKED 不通知）。转换触发=每命令天然只发一次，无需去重表。
 - **覆盖定位**：弥补拉模式缺口——控制台/API/重发 originate 的命令没有 ② 轮询会话，ops 经飞书即时感知；App 发起命令的牧工侧告警仍走 ②/③。
@@ -187,6 +195,26 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
   - `command.notify.feishu.max-per-minute`（默认 10；超出聚合为一条汇总，防网关断链恢复后批量 EXPIRED 刷屏）
 - **隔离**：异步单线程发送；通知失败仅 WARN 日志，**永不影响命令状态机**；正文含 project/设备 EUI/命令类型/payload 摘要/failure_reason/correlation_id/时间。
 - **API 事实**：POST hook URL，`{"msg_type":"text","content":{"text":"..."}}`。
+
+**事件源矩阵（v2.5 系统化——DeviceHub 运维窗口能看到什么）**：
+
+| 事件源 | 触发条件 | 级别 | 复用设施 |
+|---|---|---|---|
+| 命令终态 | FAILED / EXPIRED（转换即触发，天然一次） | WARN | 状态机（Task 6） |
+| 单设备静默 | `last_event_at` 距今 > max(3×expected_report_interval_seconds, 6h)；同设备 6h 去重窗 | WARN | V1 既有列 telemetry_cursor_ms/last_event_at |
+| 全体设备静默 | 某网关/project 下全部在线设备同时超窗（平台/网关侧故障特征） | **CRITICAL（@all）** | 同上 + project 分组 |
+| 南向集成连续失败 | consecutive_failures ≥ N（默认 10） | CRITICAL（@all） | V1 既有列，语义升级复用 |
+| 调度心跳 | Reaper 停摆由外部探针发现（/actuator/health + prometheus 指标；不自建拨测） | — | runbook 拨测脚本建议 |
+| 设备静默恢复 | 曾告警设备重新收到上行 → RESOLVED 通知（INFO） | INFO | alarm_events 状态机 |
+
+**治理与审计**：
+- **alarm_events 落库（`V8__alarm_events.sql`）**：id / source(COMMAND_TERMINAL,DEVICE_SILENT,DEVICE_SILENT_RESOLVED,INTEGRATION)/severity(INFO,WARN,CRITICAL)/device_id 可空/project/title/detail JSONB/status(SENT,AGGREGATED,SUPPRESSED)/channels JSONB/created_at——所有告警先落库再发通道，通道失败可查（一期不建 console 查询视图，后续可选）。
+- 严重度路由：仅 CRITICAL @全体（飞书 at all / 钉钉 isAtAll），WARN/INFO 普通消息。
+- 风暴聚合：per-channel max-per-minute（默认 10），超出聚合一条汇总。
+
+**指标暴露（研发团队维护窗口）**：pom 已含 spring-boot-starter-actuator + micrometer-registry-prometheus（pom.xml:67,:103-104），**零依赖改动**，仅 application.yml 暴露 `/actuator/prometheus`；自埋计数器：命令按状态计数/告警发送成败按通道计数/Reaper 轮次时延/设备静默当前计数。
+
+**明确不做（防膨胀）**：自建告警中心 UI（靠 IM 双通道+落库）；短信/电话（付费依赖）；外部拨测服务（runbook 给 curl 探针建议）；告警规则配置化（阈值/静默窗硬编码配置文件，M0 后按需另议）。
 
 - 读：`GET /api/v1/devices/{id}`（既有设备查询端点）回显该列 + `capabilities`；livestock 的"每台设备当前间隔"展示以此为准，**不解析遥测流**；
 - 写：DeviceHub 在 `setReportConfig` 达到 ACKED（或 supersede 链末端命令 ACKED）时回写 `idleReportIntervalMinutes×60`；UNACKED 时不回写（结果未知，旧值更可信）；
@@ -262,6 +290,9 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/**终态（FAILED/EXPIRED/UNACKED）一键重发**/30s 自动刷新；内网暴露面记录进 runbook。
 14. 失败通知链路走查通过（v2.3）：② 轮询观测终态 FAILED/EXPIRED 产生告警一条（同命令去重）、UNACKED 仅提示不告警；console `#/commands` 存在失败行时页顶横幅可见（spec §5.6）。
 15. 飞书通知（v2.4）：`enabled=true` + webhook 配置后，命令转 FAILED/EXPIRED 各收到一条飞书消息（正文含设备/命令/failure_reason/correlation_id）；`enabled=false`（默认）时零外呼；构造 11+ 条/min 终态只产生 10 条+1 条聚合；通知通道故障不影响状态机（日志 WARN 验证）。
+16. 钉钉通道对等验证（v2.5）：同 15 的场景在钉钉机器人通过（markdown 卡片+签名；超 20 条/min 官方限频前本地聚合已生效）；双通道同开时各自收到、互不影响。
+17. 运维告警链路（v2.5）：模拟单设备静默→WARN 告警+alarm_events 落库；恢复上行→RESOLVED；模拟全体静默/consecutive_failures≥N→CRITICAL 且带 @全体；同设备 6h 内静默告警仅一条。
+18. 指标端点（v2.5）：`/actuator/prometheus` 可抓取，命令状态计数/告警发送成败/Reaper 时延指标存在且随操作递增。
 
 ## 10. 风险与开放点
 
