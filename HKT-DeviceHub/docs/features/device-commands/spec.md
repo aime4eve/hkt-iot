@@ -162,6 +162,20 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 ### 5.5 "当前间隔"数据流（v2 新增）
 
 `registered_devices.expected_report_interval_seconds` 是唯一权威源：
+
+### 5.6 失败通知支持边界（v2.3 增补，m00902 用户裁决）
+
+DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系），通知功能按"谁消费谁通知"分层：
+
+| 层 | 职责 | 载体 |
+|---|---|---|
+| ① DeviceHub | 状态可观测：REST 查询（§4）+ console `#/commands` 失败徽标/横幅（Task 9） | 既有 REST + console 页 |
+| ② livestock | **告警产生方**：轮询命令状态（三态反馈本就 GET）观测终态 FAILED/EXPIRED → 写既有告警模块（AlertReadStatus 域）；UNACKED=信息级提示不告警；按命令粒度去重（同 command_id 只告一次） | 既有告警域 + 既有通知渠道 |
+| ③ Flutter | 展示：告警中心出现"下发失败"条目（设备+命令类型+failure_reason），点击跳设备页"下发记录"，可一键重发 | 工单③ 范围（issue #22） |
+
+- **一期拉模式**：② 的轮询即通知触发源，零新链路（App 发起的命令本就在轮询三态，终态瞬间即告警）。
+- **推模式预留不作一期**：新 MQ topic（如 `DEVICEHUB_COMMAND_STATUS`）属 Topic 契约变更，受根 AGENTS.md 约束须用户单独裁决；控制台/API 发起的命令（无 ② 轮询会话）一期由 console 徽标兜底观测。
+
 - 读：`GET /api/v1/devices/{id}`（既有设备查询端点）回显该列 + `capabilities`；livestock 的"每台设备当前间隔"展示以此为准，**不解析遥测流**；
 - 写：DeviceHub 在 `setReportConfig` 达到 ACKED（或 supersede 链末端命令 ACKED）时回写 `idleReportIntervalMinutes×60`；UNACKED 时不回写（结果未知，旧值更可信）；
 - 存量设备：注册/ reconcile 时不动该列（NULL=未知，前端显示"—"）；首个成功命令后自然填充。
@@ -234,6 +248,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 11. Reaper 状态同步与窗口判定单测（含 TB API 故障时的降级：不同步不误判）；
 12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿；
 13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/**终态（FAILED/EXPIRED/UNACKED）一键重发**/30s 自动刷新；内网暴露面记录进 runbook。
+14. 失败通知链路走查通过（v2.3）：② 轮询观测终态 FAILED/EXPIRED 产生告警一条（同命令去重）、UNACKED 仅提示不告警；console `#/commands` 存在失败行时页顶横幅可见（spec §5.6）。
 
 ## 10. 风险与开放点
 
