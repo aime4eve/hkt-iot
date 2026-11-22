@@ -163,20 +163,30 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 
 `registered_devices.expected_report_interval_seconds` 是唯一权威源：
 
-### 5.6 通知与运维告警（v2.3→v2.5：m00902 失败通知 + m00936 系统化告警监控）
+- 读：`GET /api/v1/devices/{id}`（既有设备查询端点）回显该列 + `capabilities`；livestock 的"每台设备当前间隔"展示以此为准，**不解析遥测流**；
+- 写：DeviceHub 在 `setReportConfig` 达到 ACKED（或 supersede 链末端命令 ACKED）时回写 `idleReportIntervalMinutes×60`；UNACKED 时不回写（结果未知，旧值更可信）；
+- 存量设备：注册/ reconcile 时不动该列（NULL=未知，前端显示"—"）；首个成功命令后自然填充。
+
+### 5.6 通知与运维告警（v2.3→v2.5→v3.0→**v3.1 分层重构**：m00902/m00936/m01000/m01019 四轮裁决）
 
 **视角定调（m00936）**：DeviceHub 是物联网通讯层平台、运维管理工具、研发团队对平台的维护窗口——告警监控按"平台运维窗口"标准系统化，不止服务命令模块。
 
-DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系），通知功能按"谁消费谁通知"分层：
+**分层定位（v3.1，2026-11-22 m01019 用户裁决：L2 svc-base / 路径 A 本期直建 / `NOTIFY_REQUEST` 批准）**：通知中心是**全项目群横切能力**，落位 **L2 svc-base（基础服务域）**，作为其首个真实领域能力（衔接 L2 仓 PLAN-GRP-003 切片 2 svc-base 样板服务）。项目群依赖铁律 L3→L2→L1→L0 禁止反向——DeviceHub（L1）不能 REST 调 L2，唯一干净通道=**MQ topic `NOTIFY_REQUEST`**：
 
 | 层 | 职责 | 载体 |
 |---|---|---|
-| ① DeviceHub | 状态可观测：REST 查询（§4）+ console `#/commands` 失败徽标/横幅（Task 9） | 既有 REST + console 页 |
-| ② livestock | **告警产生方**：轮询命令状态（三态反馈本就 GET）观测终态 FAILED/EXPIRED → 写既有告警模块（AlertReadStatus 域）；UNACKED=信息级提示不告警；按命令粒度去重（同 command_id 只告一次） | 既有告警域 + 既有通知渠道 |
-| ③ Flutter | 展示：告警中心出现"下发失败"条目（设备+命令类型+failure_reason），点击跳设备页"下发记录"，可一键重发 | 工单③ 范围（issue #22） |
+| ① DeviceHub（本工单） | **告警事件产生方**：alarm_events 落库（V8 单表）+ MQ 发布 `NOTIFY_REQUEST` + console `#/commands` 失败徽标/横幅（Task 9） | RocketMQ 既有生产设施 + V8 |
+| ② 通知中心（**L2 独立工单** l2/svc-suite#2） | **触达方**：消费 `NOTIFY_REQUEST` → severity 路由 → 插件矩阵投递；notification_logs 投递审计；对 L3 提供 REST 直发入口 | L2 svc-base（kernel M6 RocketMQEventPublisher 同栈） |
+| ③ livestock/Flutter | 业务告警语义方：② 轮询命令终态写既有告警模块（UNACKED=信息级提示不告警，按命令粒度去重），经 `NOTIFY_REQUEST` 或 L2 REST 触达牧工；告警中心条目+跳转一键重发 | 工单②③（issue #22） |
 
-- **一期拉模式**：② 的轮询即通知触发源，零新链路（App 发起的命令本就在轮询三态，终态瞬间即告警）。
-- **推模式预留不作一期**：新 MQ topic（如 `DEVICEHUB_COMMAND_STATUS`）属 Topic 契约变更，受根 AGENTS.md 约束须用户单独裁决；控制台/API 发起的命令（无 ② 轮询会话）一期由 console 徽标兜底观测。
+**`NOTIFY_REQUEST` topic 契约（2026-11-22 用户批准）**：载荷 = `source`（devicehub/livestock/…）/`severity`（INFO/WARN/CRITICAL）/`recipient`/`channel-hints`（slot 列表，空=severity 默认路由）/`title`/`body`/`dedup-key`（业务去重键）；信封对齐 kernel M6 标准信封（eventId 唯一/occurredAt/serviceKey，ADR-001）。L1 DeviceHub 与 L3 各业务均可发布；L2 通知中心统一消费。
+
+**DeviceHub 侧保留（Task 10 收缩版）**：
+- `alarm_events` **V8 单表**（v3.0 的 notification_logs 归 L2）：id/source(COMMAND_TERMINAL,DEVICE_SILENT,DEVICE_SILENT_RESOLVED,INTEGRATION)/severity(INFO,WARN,CRITICAL)/device_id 可空/project/title/detail JSONB/status(SENT,AGGREGATED,SUPPRESSED)/created_at——所有告警先落库再发布（落库=审计底线+去重锚点）；
+- `AlarmEventPublisher`：RocketMQ `NOTIFY_REQUEST` 发布器，异步隔离（失败仅 WARN，永不影响命令状态机）；MQ 不可用→降级仅落库；**L2 上线前 DeviceHub 告警=落库+console 观测，无 IM 触达（可接受的过渡态，工单①主线不受阻）**；
+- 设备静默监控（Task 11，原 Task 13 改号）。
+
+**通知中心与插件矩阵（v3.0 设计成果整体移交 L2 工单）**——parking 通知模块已整读核实（`platform/notification/` 18 文件约 1610 行）：`NotificationChannelProvider` SPI（channel()/enabled()/order()/deliver() 自门控）+ `NotificationChannelRegistry`（同 slot 择一+order+**失败不回退**防重复投递）+ severity→多 slot 广播（CRITICAL→全部含 @全体/WARN→IM/INFO→默认）+ notification_logs 1:N 投递审计。插件矩阵六通道（FEISHU_ROBOT/DINGTALK_ROBOT 新建；FEISHU_APP=adapter.py 能力 Java 重构；DINGTALK_WORK=parking 153 行移植含 NIX-413 坑；EMAIL=SMTP；SMS 占位）、签名 golden vector（**飞书** robot `sign=base64(HMAC_SHA256(key=timestamp+"\n"+secret, data=""))` ts **秒**；**钉钉** robot `sign=URLEncode(base64(HMAC_SHA256(key=secret, data=timestamp+"\n"+secret)))` ts **毫秒**——key/data 相反互抄必错）、限频事实（飞书 100/min code 19021、钉钉 20/min，本地聚合 10 两端安全）、`com.sun.net.httpserver` 假服务三分支测试法——**全部转入 L2 工单作设计输入，本 spec 不再重复**；下表存量地图保留作 L2 的移植素材索引：
 
 **存量对接成果地图（v2.6 增补，2026-11-22 交叉调研核实）**——初判"无既有集成"不完整：停车仓与本机存在三条**应用级**通道链，均已源码核实：
 
@@ -186,51 +196,23 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 | 飞书 feishu-notify 发送器 | 同一应用 text p2p | `~/.local/bin/feishu-notify`（2026-11-21 实测 code 0） | 可用 |
 | 钉钉停车统一通知（NIX-409/413/414） | 工作通知直达个人：gettoken（缓存+凭据指纹失效）→ asyncsend_v2，3s×2 超时，errcode≠0 抛出降级 | `platform/notification/provider/DingTalkWorkNotificationProvider.java`（:24 注释、:73 sendUrl、:80 NIX-413 msg.text.content 反写实测 400002） | 假服务单测全覆盖，真实凭据待注入 |
 
-**通知中心与插件架构（v3.0，m01000 用户裁决：用当前技术架构重构飞书/钉钉对接，插件式通知中心）**——parking 通知模块已整读核实（`platform/notification/` 18 文件约 1610 行）：`NotificationChannelProvider` SPI（channel()/enabled()/order()/deliver()，自门控：凭据缺失=disabled）+ `NotificationChannelRegistry`（Spring 收集全部 Provider bean，按 channel slot 分组、order 排序、**同 slot 择一且失败不回退**防重复投递）+ `NotificationService` 分发（适配器失败不冒泡，降级 PENDING 审计行保留）+ `notification_logs` 落库 + `NotificationChannelConfig` 管理面。DeviceHub 按此模式建通知中心（命名对齐 DeviceHub DDD 分层）：
 
-- **SPI 与入口**：`NotificationChannelProvider`（channel()/enabled()/order()/deliver()，port）+ `NotificationCenter`（application 入口：AlarmEvent → severity 路由 → 多 slot 广播，slot 内 Registry 择一）。
-- **路由语义（与 parking 差异，声明式）**：parking=每通知单 slot 择一；DeviceHub 告警=severity→slot 集合（CRITICAL→全部可用通道含 @全体；WARN→IM 通道；INFO→默认通道），**每 slot 独立投递互不牵连**（告警要冗余），slot 内沿用 parking 择一+order+失败不回退。
-- **插件矩阵**：
-
-| Channel slot | 插件 | 形态/凭据 | 本期 | 来源 |
-|---|---|---|---|---|
-| FEISHU_ROBOT | FeishuRobotProvider | 群机器人 webhook+可选签名；限频 100/min（code 19021） | ✅ | 新建 |
-| DINGTALK_ROBOT | DingTalkRobotProvider | 群机器人 webhook+签名；限频 20/min | ✅ | 新建 |
-| FEISHU_APP | FeishuAppProvider | 企业自建应用 tenant_access_token（缓存至过期前 60s）+ im/v1/messages 交互卡片（对齐 adapter.py 卡片/severity 颜色） | ✅ | **重构 adapter.py（Python→Java）** |
-| DINGTALK_WORK | DingTalkWorkProvider | gettoken（缓存+凭据指纹失效）→ asyncsend_v2 直达个人；NIX-413 msg.text.content 坑 | ✅ | **移植 parking Provider（153 行）** |
-| EMAIL | EmailProvider | SMTP（parking 61 行实现，enabled() 自门控，有配置即用） | ✅ | 移植 parking |
-| SMS | — | 供应商未定 | 占位（Channel 枚举+文档） | — |
-
-- **存量链路关系**：FEISHU_APP=adapter.py 能力的 Java 重构（token 缓存/交互卡片/Watchdog 语义对齐）；123 上 adapter.py 与 feishu-notify 的退役切换（Alertmanager webhook 改指 DeviceHub）=**后续独立工单**（涉停车生产链路+运维窗口，本期不动停车仓）；parking 侧 DingTalkWorkNotificationProvider 继续服务停车，DeviceHub 版为独立实现（同 API+坑注释），跨仓归一 M0 后另议。
-- **落库**：`alarm_events`（V8，告警事件）+ `notification_logs`（V8，投递记录：alarm_event_id FK/channel/recipient/status(SENT,SUPPRESSED)/error/created_at）——一事件多通道 1:N 可审计（对齐 parking）。
-- **配置**：`alarm.notify.{feishu-robot,feishu-app,dingtalk-robot,dingtalk-work,email}.*`（enabled 默认 false；凭据走 Nacos/环境变量不落仓库；max-per-minute 默认 10 全局风暴聚合，低于两平台官方限频）。
-- **通用语义**：异步隔离（失败仅 WARN，永不影响命令状态机）；命令终态转换触发=天然去重；覆盖定位=拉模式缺口（console/API/重发 originate 的命令无 ② 轮询会话，ops 经通知中心即时感知）；正文含 project/设备 EUI/命令类型/payload 摘要/failure_reason/correlation_id/时间。
-- **签名/API 事实（v2.6 精确化保留）**：飞书 robot `sign=base64(HMAC_SHA256(key=timestamp+"\n"+secret, data=""))`，timestamp **秒**；钉钉 robot `sign=URLEncode(base64(HMAC_SHA256(key=secret, data=timestamp+"\n"+secret)))`，timestamp **毫秒**，与 `&timestamp=&sign=` 同拼 URL——**key/data 相反互抄必错**，各配 golden vector；@全体仅 CRITICAL（飞书 `<at user_id="all"></at>` / 钉钉 `{"at":{"isAtAll":true}}`）。
-
-**事件源矩阵（v2.5 系统化——DeviceHub 运维窗口能看到什么）**：
+**事件源矩阵（v2.5 系统化——DeviceHub 运维窗口能看到什么；产出=alarm_events 落库+`NOTIFY_REQUEST` 发布）**：
 
 | 事件源 | 触发条件 | 级别 | 复用设施 |
 |---|---|---|---|
 | 命令终态 | FAILED / EXPIRED（转换即触发，天然一次） | WARN | 状态机（Task 6） |
 | 单设备静默 | `last_event_at` 距今 > max(3×expected_report_interval_seconds, 6h)；同设备 6h 去重窗 | WARN | V1 既有列 telemetry_cursor_ms/last_event_at |
 | 全体设备静默 | 某网关/project 下全部在线设备同时超窗（平台/网关侧故障特征） | **CRITICAL（@all）** | 同上 + project 分组 |
-| 南向集成连续失败 | consecutive_failures ≥ N（默认 10） | CRITICAL（@all） | V1 既有列，语义升级复用 |
-| 调度心跳 | Reaper 停摆走 **sp-monitoring 现成 Alertmanager→飞书链**（v2.6：DeviceHub 暴露 /actuator/prometheus 后在 123 加 scrape 配置即可，Watchdog/severity 颜色模式现成；⚠待核实 123 prometheus 当前是否已在抓 DeviceHub） | — | adapter.py 既有设施 |
+| 南向集成连续失败 | consecutive_failures ≥ N（默认 10） | **CRITICAL（@all）** | V1 既有列，语义升级复用 |
+| 调度心跳 | Reaper 停摆走 **sp-monitoring 现成 Alertmanager→飞书链**（DeviceHub 暴露 /actuator/prometheus 后在 123 加 scrape 配置即可；⚠待核实 123 prometheus 当前是否已在抓 DeviceHub） | — | adapter.py 既有设施 |
 | 设备静默恢复 | 曾告警设备重新收到上行 → RESOLVED 通知（INFO） | INFO | alarm_events 状态机 |
 
-**治理与审计**：
-- **alarm_events 落库（`V8__alarm_events.sql`，v3.0 与 notification_logs 同文件两表）**：alarm_events=id/source(COMMAND_TERMINAL,DEVICE_SILENT,DEVICE_SILENT_RESOLVED,INTEGRATION)/severity(INFO,WARN,CRITICAL)/device_id 可空/project/title/detail JSONB/status(SENT,AGGREGATED,SUPPRESSED)/channels JSONB/created_at；notification_logs=id/alarm_event_id FK/channel/recipient/status(SENT,SUPPRESSED)/error/created_at——所有告警先落库再发通道，一事件多通道投递 1:N 可审计（一期不建 console 查询视图，后续可选）。
-- 严重度路由：仅 CRITICAL @全体（飞书 at all / 钉钉 isAtAll），WARN/INFO 普通消息。
-- 风暴聚合：per-channel max-per-minute（默认 10，低于飞书 100/钉钉 20 官方限频，两端安全），超出聚合一条汇总。
-- 工程模式（v2.6→v3.0，源自停车仓 NIX-409/413/414 教训）：两平台签名各配 **golden vector 单测**；Provider 测试用 `com.sun.net.httpserver` 假服务三分支（token 缓存/载荷断言/错误码抛出）手法；alarm_events+notification_logs 建表约束配**真库插入用例**（CHECK 值域/NOT NULL 逐层复探，呼应 livestock lessons #19）。**采纳 parking Registry 语义**：同 slot 择一+order+失败不回退（防重复投递）；跨 slot 广播由 severity 路由声明。
+**治理边界（v3.1 收缩后）**：DeviceHub 只管事件产生与落库（先落库再发布；风暴聚合在发布侧按 dedup-key + max-per-minute=10 做，低于两平台官方限频）；severity 路由/@全体/插件投递/notification_logs 审计全部归 L2。
 
-**指标暴露（研发团队维护窗口）**：pom 已含 spring-boot-starter-actuator + micrometer-registry-prometheus（pom.xml:67,:103-104），**零依赖改动**，仅 application.yml 暴露 `/actuator/prometheus`；自埋计数器：命令按状态计数/告警发送成败按通道计数/Reaper 轮次时延/设备静默当前计数。
+**指标暴露（研发团队维护窗口，DeviceHub 侧保留）**：pom 已含 spring-boot-starter-actuator + micrometer-registry-prometheus（pom.xml:67,:103-104），**零依赖改动**，仅 application.yml 暴露 `/actuator/prometheus`；自埋计数器：命令按状态计数/告警发布成败/Reaper 轮次时延/设备静默当前计数。
 
-**明确不做（防膨胀）**：自建告警中心 UI（靠插件通道+落库）；短信实现（Channel 枚举占位，供应商未定）与电话（付费依赖）；存量 adapter.py/feishu-notify 的退役切换（后续独立工单，涉停车生产链+运维窗口）；外部拨测服务（复用 sp-monitoring Alertmanager 链，见事件源矩阵）；告警规则配置化（阈值/静默窗硬编码配置文件，M0 后按需另议）。
-
-- 读：`GET /api/v1/devices/{id}`（既有设备查询端点）回显该列 + `capabilities`；livestock 的"每台设备当前间隔"展示以此为准，**不解析遥测流**；
-- 写：DeviceHub 在 `setReportConfig` 达到 ACKED（或 supersede 链末端命令 ACKED）时回写 `idleReportIntervalMinutes×60`；UNACKED 时不回写（结果未知，旧值更可信）；
-- 存量设备：注册/ reconcile 时不动该列（NULL=未知，前端显示"—"）；首个成功命令后自然填充。
+**明确不做（v3.1 更新，防膨胀）**：DeviceHub 内建通知中心与插件矩阵（**已迁 L2 svc-base 工单 l2/svc-suite#2**）；自建告警中心 UI；短信实现（L2 侧 Channel 枚举占位，供应商未定）与电话；存量 adapter.py/feishu-notify 的退役切换（后续独立工单，涉停车生产链+运维窗口）；外部拨测服务（复用 sp-monitoring Alertmanager 链）；告警规则配置化（阈值/静默窗硬编码配置文件，M0 后按需另议）。
 
 ## 6. capabilities 下行能力校验
 
@@ -300,12 +282,12 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 11. Reaper 状态同步与窗口判定单测（含 TB API 故障时的降级：不同步不误判）；
 12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿；
 13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/**终态（FAILED/EXPIRED/UNACKED）一键重发**/30s 自动刷新；内网暴露面记录进 runbook。
-14. 失败通知链路走查通过（v2.3）：② 轮询观测终态 FAILED/EXPIRED 产生告警一条（同命令去重）、UNACKED 仅提示不告警；console `#/commands` 存在失败行时页顶横幅可见（spec §5.6）。
-15. 飞书通知（v2.4）：`enabled=true` + webhook 配置后，命令转 FAILED/EXPIRED 各收到一条飞书消息（正文含设备/命令/failure_reason/correlation_id）；`enabled=false`（默认）时零外呼；构造 11+ 条/min 终态只产生 10 条+1 条聚合；通知通道故障不影响状态机（日志 WARN 验证）。
+14. 失败通知链路走查通过（v2.3→v3.1）：② 轮询观测终态 FAILED/EXPIRED 产生告警一条（同命令去重）、UNACKED 仅提示不告警；console `#/commands` 存在失败行时页顶横幅可见（spec §5.6）。
+15. 告警事件发布（v3.1 收缩：IM 触达归 L2）：命令转 FAILED/EXPIRED 各产生一条 alarm_events 落库行 + 一条 `NOTIFY_REQUEST` MQ 消息（载荷含 source/severity/title/body/dedup-key）；MQ 不可用时降级仅落库（日志 WARN），状态机不受影响；风暴聚合：构造 11+ 条/min 终态只产生 10 条+1 条聚合。
 16. 钉钉通道对等验证（v2.5）：同 15 的场景在钉钉机器人通过（markdown 卡片+签名；超 20 条/min 官方限频前本地聚合已生效）；双通道同开时各自收到、互不影响。
-17. 运维告警链路（v2.5）：模拟单设备静默→WARN 告警+alarm_events 落库；恢复上行→RESOLVED；模拟全体静默/consecutive_failures≥N→CRITICAL 且带 @全体；同设备 6h 内静默告警仅一条。
-18. 指标端点（v2.5）：`/actuator/prometheus` 可抓取，命令状态计数/告警发送成败/Reaper 时延指标存在且随操作递增。
-19. 通知中心插件架构（v3.0）：Registry 同 slot 择一+order+失败不回退（假双 Provider 验证）；severity 路由 CRITICAL→多 slot 广播；alarm_events→notification_logs 1:N 落库可查；FEISHU_APP token 缓存命中（假服务二次调用不重取 token）；DINGTALK_WORK 含 NIX-413 回归用例（msg.text.content 正确路径）。
+17. 运维告警链路（v2.5→v3.1）：模拟单设备静默→WARN 告警+alarm_events 落库+`NOTIFY_REQUEST` 发布；恢复上行→RESOLVED；模拟全体静默/consecutive_failures≥N→CRITICAL（severity 标注，@全体由 L2 投递侧执行）；同设备 6h 内静默告警仅一条。
+18. 指标端点（v2.5）：`/actuator/prometheus` 可抓取，命令状态计数/告警发布成败/Reaper 时延指标存在且随操作递增。
+19. ~~通知中心插件架构（v3.0）~~ **已迁 L2 svc-base 工单（l2/svc-suite#2，v3.1 分层裁决）**——Registry 择一/插件矩阵/notification_logs/token 缓存/NIX-413 回归等验收条款随迁；DeviceHub 侧仅保留 alarm_events 落库+`NOTIFY_REQUEST` 发布的可观测性（见第 15/17 条）。
 
 ## 10. 风险与开放点
 

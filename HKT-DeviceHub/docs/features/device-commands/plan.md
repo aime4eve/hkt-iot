@@ -4,13 +4,13 @@
 > 议题：l1/hkt-iot #1（Closes）← l3/smart-livestock #22（需求源）
 > 状态：**待用户批准** —— 批准后进入编码（工作区改码契约：agent 设计的流程未经用户批准不得写码，2026-09-05 裁决）
 > 分级：grade::major / type::feature
-> 修订记录：v2（2026-11-22）吸收外部评审（2 P1 + 4 P2 + 4 P3），处置表见 §2b；v3（2026-11-22）用户裁决"补齐命令监管界面缺口，不拖延"——增 Task 9 console 监管页，DDL 口径与 spec §5.2 golden 对齐（预留 scheduled_at 保留、failure_reason VARCHAR(256)、spec 删除 P-1 残留 ALTER）
+> 修订记录：v2（2026-11-22）吸收外部评审（2 P1 + 4 P2 + 4 P3），处置表见 §2b；v3（2026-11-22）用户裁决"补齐命令监管界面缺口，不拖延"——增 Task 9 console 监管页，DDL 口径与 spec §5.2 golden 对齐（预留 scheduled_at 保留、failure_reason VARCHAR(256)、spec 删除 P-1 残留 ALTER）；**v3.1（2026-11-22 m01019 分层裁决）通知中心整体下沉 L2 svc-base（独立工单 l2/svc-suite#2）**——Task 10 收缩为告警事件+`NOTIFY_REQUEST` 发布，原 Task 11/12（插件矩阵）随迁 L2，原 Task 13 改号 11
 
 ---
 
 ## 1. 目标与范围
 
-**做**：DeviceHub 命令模块一期落地——`setReportConfig`（0x39）与 `setTimeSync`（0x80）两条下行命令的受理、排队（TB persistent RPC）、状态跟踪、回读确认；`expected_report_interval_seconds` 权威化；**命令监管视图（console `#/commands`，v3 用户裁决增补）**。对应 spec §2 链路、§4 契约、§5 状态机、§7 排队架构（D4=A）、§1 范围内末行。
+**做**：DeviceHub 命令模块一期落地——`setReportConfig`（0x39）与 `setTimeSync`（0x80）两条下行命令的受理、排队（TB persistent RPC）、状态跟踪、回读确认；`expected_report_interval_seconds` 权威化；**命令监管视图（console `#/commands`，v3 用户裁决增补）**；**告警事件产生与 `NOTIFY_REQUEST` MQ 发布（v3.1 分层裁决：通知中心本体在 L2 svc-base，DeviceHub 只产事件）**。对应 spec §2 链路、§4 契约、§5 状态机、§7 排队架构（D4=A）、§1 范围内末行。
 
 **不做**（工单②③及后续）：
 - livestock server 的 DeviceHubClient 扩展与业务编排（工单②）
@@ -18,6 +18,7 @@
 - 固件任何改动（D5 裁决：零固件改动，优化项见 `firmware-optimization-requirements.md`）
 - TB 全局配置调整（submit strategy 等维持默认，spec §7）
 - ACK 匹配**上线启用**（Task 7 以 flag=off 交付，启用等 M0 结论）
+- **通知中心与插件矩阵（v3.1 迁 L2 svc-base 工单 l2/svc-suite#2：SPI/Registry/六插件/notification_logs/MQ 消费 `NOTIFY_REQUEST`/L3 REST）**
 
 ## 2. 对 spec 的三处落地修正（写码前核实的既有事实）
 
@@ -43,7 +44,7 @@
 | "AGENTS.md §3" 引用在 hkt-iot 仓指向不明 | P3 | 改引"工作区改码契约（2026-09-05 用户裁决）"（本文件头） |
 | MR 描述应附工单完成结果清单（11-21 裁决） | P3 | 本 MR 描述已补；后续实现 MR 沿用 |
 
-## 3. 任务拆解（Task 0–9，串行推进）
+## 3. 任务拆解（Task 0–11，串行推进）
 
 > 执行模式（用户裁决 2026-09-29）：子智能体逐 Task 串行实施 → 每个 Task 过本 Task 验证步骤 → 主智能体评审（对照 spec/plan/lessons-learned）→ 评审意见先评估再修复 → 复核通过才进下一 Task。全部完成后主智能体做端到端验证（§6）。
 
@@ -59,10 +60,8 @@
 | **7 ACK 识别（flag off）** | TelemetryFrameDispatcher 挂点：时间窗内匹配 ACK 图案（`68 6B 74 00 ?? FF FF`）→置 ACKED；**默认关闭** `devicehub.commands.ack-matching.enabled=false`（M0 未定）；off 时窗口到期一律 UNACKED | `application/command/AckMatcher.java`、`application/TelemetryFrameDispatcher.java`（挂点） | `AckMatcherTest`（图案/时间窗边界；dispatcher 挂点的单测） |
 | **8 种子+文档** | dev 种子：1 台测试 TRACKER capabilities downlink 段（`{"downlink":true,"deviceClass":"A","fPort":10,"commands":["setReportConfig","setTimeSync"]}`，fPort=10 为 D2 默认，M0 后定案）；runbook：M0 六步骤操作+**0x39 写入即触发一次上报（观测利好）**+备选 MQTT 抓帧+回滚；README 命令节 | `db/migration/V9__seed_command_caps.sql`（**v2.6 定死**：V8 已被 alarm_events 占用，不并入）、`docs/runbook-device-commands.md`、`README.md`（改） | `./mvnw verify`；本地起 dev compose 冒烟（flyway 迁移通过=V7/V8/V9 应用成功） |
 | **9 命令监管页（v3 用户裁决增补）** | console SPA 增 `#/commands` 视图：全局命令列表（分页）+筛选（设备/project/状态/命令类型/时间窗）+行展开详情（payload JSON、tb_rpc_id、correlation_id、failure_reason、各时间戳）+八态徽标（复用既有设计令牌：ACKED=--ok / UNACKED·EXPIRED=--warn / FAILED=--danger / PENDING·SENT=--accent / CANCELLED·SUPERSEDED=--text-dim）+**失败通知横幅（v2.3）：存在 FAILED/EXPIRED 行时页顶显示统计横幅（N 条失败，含跳筛选链接）——ops 侧兜底观测，业务侧告警归 ②（spec §5.6）**+在途命令取消（确认弹层→POST cancel）+**终态行（FAILED/EXPIRED/UNACKED）"重发"按钮（POST 同 payload 新命令；在途旧命令由 supersede 作废；0x39/0x80 设备端幂等写，重复下发无副作用）**+30s 自动刷新；**纯消费 §4 既有 REST，不新建后端端点**；**不做终态后自动补发**（ACK 匹配未启用期间窗口到期≠失败，自动补发会把每条命令放大成 N 次空口下发，Class A 空口/电池/duty 不允许；M0 后如需可作配置项另议） | `src/main/resources/static/console/index.html`（改，单文件 SPA 内加视图+hash 路由；ConsoleWebConfig 无需动） | 浏览器走查（列表渲染/筛选组合/行展开/取消流/**重发流**/自动刷新）对照 spec §9 第 13 条；`./mvnw verify`；内网暴露面记入 runbook |
-| **10 通知中心与插件框架（v3.0 用户裁决：插件式通知中心，对齐 parking NIX-409 模式）** | `NotificationChannelProvider` SPI（channel()/enabled()/order()/deliver()，自门控）+ `NotificationCenter`（AlarmEvent→severity 路由→多 slot 广播，slot 内 Registry 择一+order+失败不回退）+ LoggingProvider 常开；**V8 两表**：alarm_events+notification_logs（1:N 投递审计）；配置体系 alarm.notify.<slot>.*（enabled 默认 false/凭据走 Nacos/环境变量/max-per-minute=10 风暴聚合） | `domain/notification/`（Notification/Channel 六枚举/NotificationLog+repository）+ `application/notification/`（NotificationCenter/NotificationChannelProvider port/NotificationChannelRegistry）+ `infrastructure/notify/LoggingProvider.java` + `infrastructure/config/AlarmNotifyProperties.java` + V8 迁移 + application.yml | `NotificationCenterTest`（severity 路由/Registry 择一+失败不回退/聚合）+ V8 两表真库插入用例（CHECK/NOT NULL 逐层复探，lessons #19）+ `./mvnw verify` |
-| **11 机器人双插件 FEISHU_ROBOT/DINGTALK_ROBOT（v3.0）** | 群机器人 webhook 形态：飞书（text+可选签名，限频 100/min code 19021）+ 钉钉（markdown+签名，限频 20/min）；@全体仅 CRITICAL | `infrastructure/notify/FeishuRobotProvider.java`/`DingTalkRobotProvider.java` | `com.sun.net.httpserver` 假服务三分支（默认关零外呼/正文关键字/签名头/错误码抛出/异常不影响主流程）+ **签名 golden vector**（飞书 key=`ts+"\n"+secret` data="" ts 秒；钉钉 key=secret data=`ts+"\n"+secret` ts 毫秒） |
-| **12 应用级双插件 FEISHU_APP/DINGTALK_WORK + EMAIL（v3.0：存量重构）** | FEISHU_APP=**adapter.py 能力 Java 重构**（tenant_access_token 缓存至过期前 60s + im/v1/messages 交互卡片 + severity 颜色对齐）；DINGTALK_WORK=**移植 parking DingTalkWorkNotificationProvider**（gettoken 缓存+凭据指纹失效→asyncsend_v2，3s×2 超时，errcode≠0 降级，NIX-413 msg.text.content 坑注释带上）；EMAIL=移植 parking EmailNotificationProvider（61 行，SMTP，enabled() 自门控）；SMS=Channel 枚举占位不实现 | `infrastructure/notify/FeishuAppProvider.java`/`DingTalkWorkProvider.java`/`EmailProvider.java` + `infrastructure/notify/support/TokenCache.java` | 三 Provider 假服务单测（token 缓存命中——二次调用不重取/载荷断言/错误码抛出/凭据缺失=disabled）；DINGTALK_WORK 含 NIX-413 回归用例；adapter.py 退役切换=后续独立工单不在此 Task |
-| **13 设备静默与健康监控（v2.5 增补，v3.0 改号）** | 挂 Reaper 同一调度：单设备静默扫描（last_event_at > max(3×期望间隔, 6h)，同设备 6h 去重）→WARN；project 分组全体静默→CRITICAL @全体；consecutive_failures≥10→CRITICAL；曾告警设备恢复上行→RESOLVED(INFO)；指标暴露（actuator+prometheus 已在 pom 仅配 yml：命令状态计数/告警成败/Reaper 时延/静默计数） | `application/alarm/DeviceSilenceMonitor.java`（并入 Reaper 调度或独立 @Scheduled）+ application.yml 指标暴露配置 | `DeviceSilenceMonitorTest`（时钟注入：单设备/全体/恢复/去重窗/阈值边界）+ `./mvnw verify` + 指标端点本地抓取验证（curl /actuator/prometheus grep 指标名）；**Reaper 停摆拨测复用 sp-monitoring Alertmanager 链（v2.6：123 加 scrape 配置即可，⚠待核实是否已在抓 DeviceHub；runbook 记录接入步骤）** |
+| **10 告警事件与 `NOTIFY_REQUEST` 发布（v3.0→v3.1 收缩：通知中心本体迁 L2 svc-base 工单 l2/svc-suite#2）** | alarm_events **V8 单表**（source/severity/device_id 可空/project/title/detail JSONB/status(SENT,AGGREGATED,SUPPRESSED)，spec §5.6）+ `AlarmEventPublisher`（RocketMQ `NOTIFY_REQUEST` 发布器：载荷 source/severity/recipient/channel-hints/title/body/dedup-key，信封对齐 kernel M6 eventId）+ 命令终态/静默事件产生接线（异步：失败仅 WARN，MQ 不可用降级仅落库）+ 风暴聚合（dedup-key+max-per-minute=10） | `domain/alarm/AlarmEvent.java`+repository、`application/alarm/AlarmEventPublisher.java`、`infrastructure/mq/NotifyRequestProducer.java`（复用既有 RocketMQ 生产配置）、V8 迁移（单表）、application.yml（topic+开关） | `AlarmEventPublisherTest`（落库后发布/降级仅落库/聚合 11→10+1）+ V8 真库插入用例（lessons #19）+ `./mvnw verify` |
+| **11 设备静默与健康监控（v2.5 增补，v3.0 改号，v3.1 再改号）** | 挂 Reaper 同一调度：单设备静默扫描（last_event_at > max(3×期望间隔, 6h)，同设备 6h 去重）→WARN；project 分组全体静默→CRITICAL（@全体由 L2 投递侧执行，本侧标 severity）；consecutive_failures≥10→CRITICAL；曾告警设备恢复上行→RESOLVED(INFO)；**告警产出接 Task 10（alarm_events 落库+`NOTIFY_REQUEST` 发布）**；指标暴露（actuator+prometheus 已在 pom 仅配 yml：命令状态计数/告警发布成败/Reaper 时延/静默计数） | `application/alarm/DeviceSilenceMonitor.java`（并入 Reaper 调度或独立 @Scheduled）+ application.yml 指标暴露配置 | `DeviceSilenceMonitorTest`（时钟注入：单设备/全体/恢复/去重窗/阈值边界）+ `./mvnw verify` + 指标端点本地抓取验证（curl /actuator/prometheus grep 指标名）；**Reaper 停摆拨测复用 sp-monitoring Alertmanager 链（v2.6：123 加 scrape 配置即可，⚠待核实是否已在抓 DeviceHub；runbook 记录接入步骤）** |
 
 ## 4. M0 并行轨（不阻塞编码，阻塞上线启用）
 
@@ -89,7 +88,8 @@ M0 清单见 spec §3（六步骤：persistent RPC 真机走通 / ACK dataHex �
 1. `./mvnw verify` 全绿（既有 18 类测试 + 新增全部）
 2. dev compose 起服务：Flyway V7/V8 应用成功，swagger 四端点可见
 3. 冒烟 curl（dev 种子设备）：POST setReportConfig → 202/命令号；GET 列表/详情；POST 取消；越权 X-Project → 404
-4. console `#/commands` 监管页浏览器走查（spec §9 第 13 条：列表/筛选/详情/取消/自动刷新）
+4. console `#/commands` 监管页浏览器走查（spec §9 第 13 条：列表/筛选/详情/取消/重发/自动刷新/失败横幅）
+4b. 告警事件链（spec §9 第 15/17 条）：命令转 FAILED/EXPIRED → alarm_events 落库 + `NOTIFY_REQUEST` 消息经测试消费者验证载荷字段
 5. MR：分支→MR（Closes #1，描述附完成结果清单）→ 非作者 /approve → mr-gates 绿 → merge
 6. M0 排期提醒用户（上线启用 ACK 匹配与 fPort 定案依赖它）
 
