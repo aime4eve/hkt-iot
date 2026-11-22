@@ -1,0 +1,3 @@
+# Keep script bytes (including CRLF line endings) exactly as stored in ThingsBoard,
+# so apply.py can compare live and recorded states by hash.
+* -text
