@@ -43,9 +43,9 @@ V1 才带 `/api/plugins` 前缀）。
 
 | # | spec 原文（§2 链路图 / §7.2） | 实测正本 | 影响 |
 |---|---|---|---|
-| 1 | `POST /api/v2/rpc/oneway/{tbDeviceId}` | `POST /api/rpc/oneway/{tbDeviceId}` | 提交/取消/查状态全部换前缀，spec §2/§7.2/§7.3/§5.1 需修订 |
+| 1 | `POST /api/v2/rpc/oneway/{tbDeviceId}` | `POST /api/rpc/oneway/{tbDeviceId}` | 提交/取消/查状态全部换前缀；spec §2/§3/§5.1/§7.2/§7.3 已按本正本修订（2026-11-22 docs commit） |
 | 2 | body `{"persistent":true,"ttlMs":<ttlSeconds×1000>}`，暗示独立 persistent 路径 | persistent 是 **body 布尔字段**；**无 `ttlMs` 字段**——TTL 用 `expirationTime`（epoch 毫秒，绝对时刻，覆盖 `timeout`）表达 | Task 3 适配器已按正本实现；spec §7.2 修订 |
-| 3 | §7.1 引 RpcStatus 七态 | swagger Rpc schema 枚举 **八态**：QUEUED/SENT/DELIVERED/SUCCESSFUL/TIMEOUT/EXPIRED/FAILED/DELETED | Port 的 QueueStatus 按八态 + NOT_FOUND 建模 |
+| 3 | （核对无差异）| spec §7.1 原文 RpcStatus 已列全八态（QUEUED/SENT/DELIVERED/SUCCESSFUL/TIMEOUT/EXPIRED/FAILED/DELETED），与 swagger Rpc schema 枚举一致 | 无需修订；Port 的 QueueStatus 按八态 + NOT_FOUND 建模 |
 | 4 | （未提及） | 提交响应体=**rpcId UUID**（persistent 专用；lightweight 则是 200/504）。rpcId 字段名：响应解析按 `id.id`（Rpc schema `id` 为 `{id,entityType:"RPC"}` 对象），提交响应体具体形状见 §6 M0-1 | tb_rpc_id 列来源 |
 
 请求体字段正本（TB 3.8 `AbstractRpcController.handleDeviceRPCRequest` + swagger javadoc 双重确认）：

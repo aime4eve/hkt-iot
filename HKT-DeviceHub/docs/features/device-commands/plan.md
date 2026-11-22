@@ -35,6 +35,7 @@
 | ACK 窗口公式 spec/plan 两版打架（60min vs 30min 地板） | P1 | **定案 `2×max(命令前设备期望间隔, 本次设定间隔, 1800s)`**（spec 结构胜出并补旧间隔项）：投递时延由设备**当前（旧）**上报节奏决定——把 60min 设备改密为 10min 时，下一次可投递窗口最远在旧周期之后，仅按新值判窗必然提前误判 UNACKED。UNACKED=结果未知非失败，宁晚勿早。spec §5.1 与本 plan Task 6 已同步 |
 | "runMode=0 双时段 16 字节置零" 与固件冲突 | P1 | **事实修正：置零范围=双时段槽 12 字节**（i1/s1/e1/i2/s2/e2）；type=0x39、runMode=0、idle=真实有效值保留——固件 runMode=0 分支仍校验 idle∈[1,1440]，idle 置零必 `__config_fail` 静默丢弃且 P-1 回写纠偏对 runMode=0 永失效。spec §8 与 Task 1 已同步；golden vectors 增补非法用例 |
 | TB API 路径/字段名（`/api/v2/rpc/*`、`ttlMs`）按文档编码可能 404 | P2 | Task 3 **首步=对 3.105 实测**：探测 v2 RPC API 可用性 + 从实例 swagger/openapi 抓请求体字段正本（`ttlMs`/`expirationTime` 争议由 swagger 定案）；若实例版本无 v2 persistent → 记录版本门槛，升级 TB 或走 NS 备选（Port 接口不变）。M0 定案标注保留 |
+| Task 3 探测定案（2026-11-22，b06e44b1 / runbook §2–§5） | — | 路径前缀与字段正本已实测钉死：前缀=`/api/rpc`（**`/api/v2/rpc` 不存在**）、persistent 为 body 布尔字段、**无 `ttlMs`**（TTL=expirationTime epoch ms）、错误体两种形状（JSON errorCode 32 / 纯文本 device-not-found）、TB 3.8.0 无需升级；spec §2/§3/§5.1/§7 已同步回写。仅 **M0-2 剩余**（已投递 RPC 的 DELETE 行为待真机，spec §5.1 ⚠M0-2 标注） |
 | spec §9.9 Testcontainers 验收 vs plan P-2 | P2 | spec §9.9 已出 errata（v2.1）：dev compose 全新库冒烟替代 |
 | 入队失败契约缺口（202 返回值 / NULL 僵尸 PENDING） | P2 | **定案**：① TB 入队调用失败（网络/5xx）→ 落库行置 `FAILED(failure_reason)`，HTTP 返回 `503 COMMAND_QUEUE_UNAVAILABLE`，客户端重试即新命令（FAILED 终态不复活）；② 落库后入队前 crash 留 `tb_rpc_id IS NULL` 的 PENDING → Reaper 对创建超过 2min 且 tb_rpc_id 为 NULL 的行**重投一次**（0x39/0x80 设备端均为幂等写，重投安全），再败→FAILED。写入 Task 4/6 |
 | plan Task 2 列清单 vs spec §5.2 DDL 漂移 | P2 | **DDL golden source = spec §5.2 原样**（含预留 `scheduled_at` NULL 列、`failure_reason VARCHAR(256)`，v3 对齐：不再"追加/删除"任何列）；spec §5.2 中 v1 残留的 `ALTER TABLE … ADD expected_report_interval_seconds` 已删（v2.2，P-1） |
@@ -70,7 +71,7 @@ M0 清单见 spec §3（六步骤：persistent RPC 真机走通 / ACK dataHex �
 - 不可达 → UNACKED 为常态终态（语义已兼容：结果未知≠失败）
 - fPort 定案 → 种子值更新（一行 SQL）
 - 双时段结论 → 回写 `firmware-optimization-requirements.md` F1 终裁
-- TB v2 API/字段实测结论（Task 3 首步）→ 回写本 plan 与 runbook
+- TB API/字段实测结论（Task 3 首步）→ **已回写**（2026-11-22，§2b 探测定案行 + runbook §2–§5 + spec §2/§3/§5.1/§7 路径与字段正本）；M0-2（已投递 RPC 的 DELETE 行为）真机复核后回写 spec §5.1
 
 ## 5. 风险与回滚
 
