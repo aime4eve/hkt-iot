@@ -178,11 +178,21 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 - **一期拉模式**：② 的轮询即通知触发源，零新链路（App 发起的命令本就在轮询三态，终态瞬间即告警）。
 - **推模式预留不作一期**：新 MQ topic（如 `DEVICEHUB_COMMAND_STATUS`）属 Topic 契约变更，受根 AGENTS.md 约束须用户单独裁决；控制台/API 发起的命令（无 ② 轮询会话）一期由 console 徽标兜底观测。
 
-**通知通道（v2.4→v2.5：抽象 + 钉钉）**——工程仓/知识库检索结论：DeviceHub、livestock-server、wiki-iot、03-biz-ops 均无既有飞书/钉钉工程集成（biz-ops 的钉钉仅 OA 审批 Excel 数据源，无 webhook），故新建通道抽象，双 IM 并列：
+**存量对接成果地图（v2.6 增补，2026-11-22 交叉调研核实）**——初判"无既有集成"不完整：停车仓与本机存在三条**应用级**通道链，均已源码核实：
+
+| 存量链路 | 形态 | 载体（已核实） | 状态 |
+|---|---|---|---|
+| 飞书 sp-monitoring 告警链（NIX-126） | 企业自建应用 im/v1/messages 交互卡片，Alertmanager→adapter.py，token 缓存至过期前 60s | `L3-smart-parking/smart-parking-server/infrastructure/monitoring/feishu-webhook/adapter.py`；123 容器 `sp-monitoring-feishu-webhook-1` | 生产运行中；**SERVICE_NAMES 已含 devicehub→"DeviceHub"**（:28-30）；含 Watchdog 心跳（:25）与 severity 颜色映射（:104） |
+| 飞书 feishu-notify 发送器 | 同一应用 text p2p | `~/.local/bin/feishu-notify`（2026-11-21 实测 code 0） | 可用 |
+| 钉钉停车统一通知（NIX-409/413/414） | 工作通知直达个人：gettoken（缓存+凭据指纹失效）→ asyncsend_v2，3s×2 超时，errcode≠0 抛出降级 | `platform/notification/provider/DingTalkWorkNotificationProvider.java`（:24 注释、:73 sendUrl、:80 NIX-413 msg.text.content 反写实测 400002） | 假服务单测全覆盖，真实凭据待注入 |
+
+**形态差异声明**：存量=应用级（token 生命周期、直达个人）；本 spec=**群机器人 webhook 级**（一个 URL+可选签名，无 token）——有意选择：CRITICAL @全体是群语义（p2p 无 @all）。应用级代码**本期不移植**（token 缓存/凭据指纹是应用级专属），留作未来"告警直达个人"蓝本（含 NIX-413 坑位标注）。
+
+**通知通道（v2.4→v2.5：抽象 + 钉钉）**——DeviceHub 自身新建机器人级通道，双 IM 并列：
 
 - `AlarmNotifier` 接口（`send(AlarmEvent)`）；实现 **FeishuNotifier / DingTalkNotifier** + LoggingNotifier（常开，审计底线）。通道独立配置独立开关，可同时启用。
-- 飞书 API 事实：POST 完整 hook URL，`{"msg_type":"text","content":{"text":"..."}}`；签名机器人 timestamp+sign（HMAC-SHA256→base64）；@全体 `<at user_id="all"></at>`。
-- 钉钉 API 事实：POST `https://oapi.dingtalk.com/robot/send?access_token=…&timestamp=…&sign=…`，`{"msgtype":"markdown","markdown":{"title":"…","text":"…"}}`；sign=base64(HMAC-SHA256(secret, `timestamp+"\n"+secret`)) URL 编码；官方限频 20 条/min；@全体 `{"at":{"isAtAll":true}}`。
+- 飞书 API 事实：POST 完整 hook URL，`{"msg_type":"text","content":{"text":"..."}}`；限频 **100 条/min/机器人**（60s 滑窗，超限 code 19021）；@全体 `<at user_id="all"></at>`。**签名（v2.6 精确化）**：`sign = base64(HMAC_SHA256(key=timestamp+"\n"+secret, data=""))`，timestamp **秒**——key/data 角色与钉钉相反，互抄必错。
+- 钉钉 API 事实：POST `https://oapi.dingtalk.com/robot/send?access_token=…&timestamp=…&sign=…`，`{"msgtype":"markdown","markdown":{"title":"…","text":"…"}}`；官方限频 **20 条/min**；@全体 `{"at":{"isAtAll":true}}`。**签名（v2.6 精确化）**：`sign = URLEncode(base64(HMAC_SHA256(key=secret, data=timestamp+"\n"+secret)))`，timestamp **毫秒**，与 `&timestamp=&sign=` 同拼 URL。
 - 配置命名空间 `command.notify.feishu.*` 迁移为 `alarm.notify.feishu.*` / `alarm.notify.dingtalk.*`（enabled 默认 false / webhook-url 走 Nacos/环境变量不落仓库 / sign-secret 可选 / max-per-minute 默认 10，低于钉钉官方 20 限频）。
 - 原 v2.4 飞书设计要点（转换触发天然去重、异步单线程、失败仅 WARN 不碰状态机、聚合防刷屏）沿用并升格为通道框架通用语义。
 
@@ -204,17 +214,18 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 | 单设备静默 | `last_event_at` 距今 > max(3×expected_report_interval_seconds, 6h)；同设备 6h 去重窗 | WARN | V1 既有列 telemetry_cursor_ms/last_event_at |
 | 全体设备静默 | 某网关/project 下全部在线设备同时超窗（平台/网关侧故障特征） | **CRITICAL（@all）** | 同上 + project 分组 |
 | 南向集成连续失败 | consecutive_failures ≥ N（默认 10） | CRITICAL（@all） | V1 既有列，语义升级复用 |
-| 调度心跳 | Reaper 停摆由外部探针发现（/actuator/health + prometheus 指标；不自建拨测） | — | runbook 拨测脚本建议 |
+| 调度心跳 | Reaper 停摆走 **sp-monitoring 现成 Alertmanager→飞书链**（v2.6：DeviceHub 暴露 /actuator/prometheus 后在 123 加 scrape 配置即可，Watchdog/severity 颜色模式现成；⚠待核实 123 prometheus 当前是否已在抓 DeviceHub） | — | adapter.py 既有设施 |
 | 设备静默恢复 | 曾告警设备重新收到上行 → RESOLVED 通知（INFO） | INFO | alarm_events 状态机 |
 
 **治理与审计**：
 - **alarm_events 落库（`V8__alarm_events.sql`）**：id / source(COMMAND_TERMINAL,DEVICE_SILENT,DEVICE_SILENT_RESOLVED,INTEGRATION)/severity(INFO,WARN,CRITICAL)/device_id 可空/project/title/detail JSONB/status(SENT,AGGREGATED,SUPPRESSED)/channels JSONB/created_at——所有告警先落库再发通道，通道失败可查（一期不建 console 查询视图，后续可选）。
 - 严重度路由：仅 CRITICAL @全体（飞书 at all / 钉钉 isAtAll），WARN/INFO 普通消息。
-- 风暴聚合：per-channel max-per-minute（默认 10），超出聚合一条汇总。
+- 风暴聚合：per-channel max-per-minute（默认 10，低于飞书 100/钉钉 20 官方限频，两端安全），超出聚合一条汇总。
+- 工程模式移植（v2.6，源自停车仓 NIX-409/413/414 教训）：两平台签名各配 **golden vector 单测**（key/data 相反，互抄必错）；Notifier 测试用 `com.sun.net.httpserver` 假服务三分支（token/载荷断言/错误码抛出）手法；alarm_events 建表约束配**真库插入用例**（CHECK 值域/NOT NULL 逐层复探，呼应 livestock lessons #19）。**不移植**：parking Registry 的"同渠道择一/优先序/不跨失败回退"——DeviceHub 是双通道并列广播，语义有意不同。
 
 **指标暴露（研发团队维护窗口）**：pom 已含 spring-boot-starter-actuator + micrometer-registry-prometheus（pom.xml:67,:103-104），**零依赖改动**，仅 application.yml 暴露 `/actuator/prometheus`；自埋计数器：命令按状态计数/告警发送成败按通道计数/Reaper 轮次时延/设备静默当前计数。
 
-**明确不做（防膨胀）**：自建告警中心 UI（靠 IM 双通道+落库）；短信/电话（付费依赖）；外部拨测服务（runbook 给 curl 探针建议）；告警规则配置化（阈值/静默窗硬编码配置文件，M0 后按需另议）。
+**明确不做（防膨胀）**：自建告警中心 UI（靠 IM 双通道+落库）；短信/电话（付费依赖）；外部拨测服务（复用 sp-monitoring Alertmanager 链，见事件源矩阵）；告警规则配置化（阈值/静默窗硬编码配置文件，M0 后按需另议）。
 
 - 读：`GET /api/v1/devices/{id}`（既有设备查询端点）回显该列 + `capabilities`；livestock 的"每台设备当前间隔"展示以此为准，**不解析遥测流**；
 - 写：DeviceHub 在 `setReportConfig` 达到 ACKED（或 supersede 链末端命令 ACKED）时回写 `idleReportIntervalMinutes×60`；UNACKED 时不回写（结果未知，旧值更可信）；
