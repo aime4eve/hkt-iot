@@ -395,17 +395,23 @@ public class CommandService {
         DeviceProject project = requireProject(projectHeader);
         int pageSize = normalizeLimit(limit);
         long rowOffset = offset == null || offset < 0 ? 0 : offset;
-        Pageable pageable = new OffsetPageRequest(pageSize, rowOffset,
-                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))); // D1: stable pagination on same-millisecond rows
+        // D1: stable pagination on same-millisecond rows. The per-device
+        // derived queries are JPQL — the Pageable sort translates properly.
+        // The global-list queries are NATIVE: Spring appends the Pageable
+        // sort verbatim (camelCase -> PG folds to a nonexistent column), so
+        // they get an UNSORTED pageable and their own SQL ORDER BY governs.
+        Sort stable = Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"));
+        Pageable pageable = new OffsetPageRequest(pageSize, rowOffset, stable);
+        Pageable unsorted = new OffsetPageRequest(pageSize, rowOffset, Sort.unsorted());
         // native queries take the project as a string (bound alongside the
         // explicit CASTs — D3 real-DB gate: JPQL null-bound timestamps broke
         // Postgres with 42P18)
         Collection<String> statusNames = statuses == null || statuses.isEmpty()
                 ? null : statuses.stream().map(Enum::name).toList();
         return statusNames == null
-                ? commandRepository.searchAll(project.name(), deviceId, command, from, to, pageable)
+                ? commandRepository.searchAll(project.name(), deviceId, command, from, to, unsorted)
                 : commandRepository.searchAllWithStatuses(project.name(), deviceId, command, from, to,
-                        statusNames, pageable);
+                        statusNames, unsorted);
     }
 
     /**

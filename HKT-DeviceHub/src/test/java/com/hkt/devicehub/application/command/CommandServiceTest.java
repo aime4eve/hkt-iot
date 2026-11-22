@@ -692,11 +692,9 @@ class CommandServiceTest {
         assertEquals(100, capped.getPageSize());
         assertEquals(35, capped.getOffset());
         assertEquals(20, degenerate.getPageSize());
-        // Newest first, always.
-        assertEquals(org.springframework.data.domain.Sort.by(
-                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
-                .and(org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "id")), defaulted.getSort());
+        // Newest first, always — on the native path the ordering lives in the
+        // SQL itself (the pageable is deliberately unsorted, see D3).
+        assertEquals(org.springframework.data.domain.Sort.unsorted(), defaulted.getSort());
     }
 
     @Test
@@ -772,10 +770,11 @@ class CommandServiceTest {
                 pageable.capture());
         assertEquals(20, pageable.getValue().getPageSize());
         assertEquals(0, pageable.getValue().getOffset());
-        assertEquals(org.springframework.data.domain.Sort.by(
-                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
-                .and(org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "id")), pageable.getValue().getSort());
+        // native list path: UNSORTED pageable (Spring would append the
+        // camelCase sort verbatim into native SQL); the SQL's own ORDER BY
+        // (created_at DESC, id DESC) governs — asserted via the real DB in
+        // the verification run (V-17).
+        assertEquals(org.springframework.data.domain.Sort.unsorted(), pageable.getValue().getSort());
         verify(commandRepository, never()).searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -837,10 +836,8 @@ class CommandServiceTest {
         assertEquals(100, capped.getPageSize());
         assertEquals(35, capped.getOffset());
         assertEquals(20, degenerate.getPageSize());
-        // Newest first, always.
-        assertEquals(org.springframework.data.domain.Sort.by(
-                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
-                .and(org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "id")), defaulted.getSort());
+        // Newest first, always — on the native path the ordering lives in the
+        // SQL itself (the pageable is deliberately unsorted, see D3).
+        assertEquals(org.springframework.data.domain.Sort.unsorted(), defaulted.getSort());
     }
 }
