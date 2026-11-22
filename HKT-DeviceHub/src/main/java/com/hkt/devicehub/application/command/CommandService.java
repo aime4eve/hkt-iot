@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.CancelResult;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.Submission;
 import com.hkt.devicehub.domain.model.DeviceCommand;
@@ -102,6 +103,14 @@ public class CommandService {
     private final DownlinkEncoder downlinkEncoder;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+
+    /**
+     * Alarm events (plan Task 10, spec §5.6): wired at the enqueue-failure
+     * FAILED transition site below. Every publisher entry point swallows its
+     * own failures (WARN only), so this call can never affect the command
+     * flow — the alarm pipeline must not influence the state machine.
+     */
+    private final AlarmEventPublisher alarmEventPublisher;
 
     /**
      * Audit seq for the downlink header (spec §5.3): the device ACK does NOT
@@ -228,6 +237,9 @@ public class CommandService {
             saved.setStatus(DeviceCommandStatus.FAILED);
             saved.setFailureReason(summarize(e));
             commandRepository.save(saved);
+            // Plan Task 10: FAILED transition fires one COMMAND_TERMINAL alarm
+            // (WARN, dedup-key cmd:<id>) — failures are swallowed inside.
+            alarmEventPublisher.onCommandTerminal(saved);
             throw new CommandException(CommandException.Code.COMMAND_QUEUE_UNAVAILABLE,
                     "command queue unavailable; command " + saved.getId()
                             + " recorded as FAILED: " + summarize(e), e);

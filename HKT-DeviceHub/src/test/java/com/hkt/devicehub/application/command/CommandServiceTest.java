@@ -2,6 +2,7 @@ package com.hkt.devicehub.application.command;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
 import com.hkt.devicehub.application.command.CommandException.Code;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.CancelResult;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.Submission;
@@ -58,6 +59,7 @@ class CommandServiceTest {
     private RegisteredDeviceRepository deviceRepository;
     private DeviceCommandRepository commandRepository;
     private DownlinkQueuePort queuePort;
+    private AlarmEventPublisher alarmEventPublisher;
     private CommandService service;
     private final ObjectMapper mapper = new ObjectMapper();
     private final AtomicLong idSequence = new AtomicLong(100);
@@ -69,9 +71,10 @@ class CommandServiceTest {
         deviceRepository = mock(RegisteredDeviceRepository.class);
         commandRepository = mock(DeviceCommandRepository.class);
         queuePort = mock(DownlinkQueuePort.class);
+        alarmEventPublisher = mock(AlarmEventPublisher.class);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new CommandService(deviceRepository, commandRepository, queuePort,
-                new DownlinkEncoder(clock), mapper, clock);
+                new DownlinkEncoder(clock), mapper, clock, alarmEventPublisher);
         // Simulate IDENTITY id assignment so superseded_by assertions can pin
         // the generated new-command id, and snapshot tb_rpc_id at each save:
         // the service returns the SAME entity instance from every save, so
@@ -487,6 +490,38 @@ class CommandServiceTest {
         assertTrue(failed.getFailureReason().contains("connect timed out"));
         assertTrue(failed.getFailureReason().length() <= 256);
         assertNull(failed.getTbRpcId());
+    }
+
+    /**
+     * Plan Task 10 wiring: the enqueue-failure FAILED transition fires one
+     * COMMAND_TERMINAL alarm event with the already-FAILED row (spec §5.6
+     * event-source matrix; the publisher swallows its own failures, so this
+     * call cannot influence the 503 flow).
+     */
+    @Test
+    void submitFailureFiresCommandTerminalAlarmWithFailedRow() {
+        givenDevice(device());
+        when(queuePort.submit(any(Submission.class)))
+                .thenThrow(new IllegalStateException("connect timed out"));
+
+        assertThrows(CommandException.class, () ->
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+
+        ArgumentCaptor<DeviceCommand> alarmed = ArgumentCaptor.forClass(DeviceCommand.class);
+        verify(alarmEventPublisher).onCommandTerminal(alarmed.capture());
+        assertEquals(DeviceCommandStatus.FAILED, alarmed.getValue().getStatus());
+        assertEquals("setReportConfig", alarmed.getValue().getCommand());
+        assertTrue(alarmed.getValue().getFailureReason().contains("connect timed out"));
+    }
+
+    /** Successful creates never touch the alarm pipeline (Task 10 wiring). */
+    @Test
+    void successfulCreateDoesNotPublishAlarm() {
+        givenDevice(device());
+
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+
+        verify(alarmEventPublisher, never()).onCommandTerminal(any(DeviceCommand.class));
     }
 
     // ---------------------------------------------------------------- cancel

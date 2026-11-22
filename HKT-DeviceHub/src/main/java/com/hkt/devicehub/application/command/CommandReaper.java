@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.QueueStatus;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.Submission;
 import com.hkt.devicehub.domain.model.DeviceCommand;
@@ -132,6 +133,15 @@ public class CommandReaper {
     private final Clock clock;
 
     /**
+     * Alarm events (plan Task 10, spec §5.6): wired at the toFailed and
+     * EXPIRED transition sites below. Every publisher entry point swallows
+     * its own failures (WARN only), so this call can never break a scan —
+     * the alarm pipeline must not influence the state machine. UNACKED is
+     * deliberately NOT wired (outcome unknown, not a failure).
+     */
+    private final AlarmEventPublisher alarmEventPublisher;
+
+    /**
      * One scan round. Runs unconditionally when enabled — every step is
      * exception-isolated so the scheduler never sees a thrown error.
      */
@@ -203,6 +213,9 @@ public class CommandReaper {
             case EXPIRED -> {
                 row.setStatus(EXPIRED);
                 commandRepository.save(row);
+                // Plan Task 10: terminal transition fires one COMMAND_TERMINAL
+                // alarm (WARN, dedup-key cmd:<id>) — failures swallowed inside.
+                alarmEventPublisher.onCommandTerminal(row);
                 t.expired++;
             }
             case DELETED -> toFailed(row, "tb rpc deleted", t);
@@ -230,6 +243,9 @@ public class CommandReaper {
         row.setStatus(FAILED);
         row.setFailureReason(reason);
         commandRepository.save(row);
+        // Plan Task 10: terminal transition fires one COMMAND_TERMINAL alarm
+        // (WARN, dedup-key cmd:<id>) — failures swallowed inside.
+        alarmEventPublisher.onCommandTerminal(row);
         t.failed++;
     }
 

@@ -1,0 +1,423 @@
+package com.hkt.devicehub.application.alarm;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.hkt.devicehub.domain.alarm.AlarmEvent;
+import com.hkt.devicehub.domain.alarm.AlarmEventSource;
+import com.hkt.devicehub.domain.alarm.AlarmEventStatus;
+import com.hkt.devicehub.domain.alarm.AlarmSeverity;
+import com.hkt.devicehub.domain.model.DeviceCommand;
+import com.hkt.devicehub.domain.model.DeviceCommandStatus;
+import com.hkt.devicehub.domain.model.DeviceProject;
+import com.hkt.devicehub.domain.model.RegisteredDevice;
+import com.hkt.devicehub.domain.repository.AlarmEventRepository;
+import com.hkt.devicehub.domain.repository.RegisteredDeviceRepository;
+import com.hkt.devicehub.infrastructure.config.AlarmProperties;
+import com.hkt.devicehub.infrastructure.mq.NotifyRequestMessage;
+import com.hkt.devicehub.infrastructure.mq.NotifyRequestProducer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * Mock full-path coverage of the alarm-event pipeline (plan Task 10, spec
+ * §5.6 v3.1/v3.2): persist-then-publish with the v3.2 status semantics
+ * (PENDING → PUBLISHED on send, PENDING on MQ degradation, AGGREGATED by the
+ * storm gate), the storm aggregation window boundaries (10 published + 1
+ * summary, one summary per window, sliding re-arm, restart re-seed via the
+ * repository count), the never-throws red line, and the command-terminal
+ * event shape (title/detail/dedup-key per plan Task 10).
+ */
+class AlarmEventPublisherTest {
+
+    private static final Instant T0 = Instant.parse("2026-01-05T20:15:30Z");
+    private static final long DEVICE_ID = 7L;
+    private static final String DEV_EUI = "001a0102ff000644";
+    private static final UUID RPC_ID = UUID.fromString("4b2c8a86-3bab-4a60-82f5-3b9faed45778");
+
+    private AlarmEventRepository alarmEventRepository;
+    private RegisteredDeviceRepository deviceRepository;
+    private NotifyRequestProducer producer;
+    private AlarmProperties properties;
+    private MutableClock clock;
+    private AlarmEventPublisher publisher;
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final AtomicLong idSequence = new AtomicLong(500);
+    /** Status of the event at each save call — the mutated entity would not. */
+    private final List<AlarmEventStatus> statusAtSave = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        alarmEventRepository = mock(AlarmEventRepository.class);
+        deviceRepository = mock(RegisteredDeviceRepository.class);
+        producer = mock(NotifyRequestProducer.class);
+        properties = new AlarmProperties(); // defaults: enabled, 60s, threshold 10
+        clock = new MutableClock(T0);
+        publisher = new AlarmEventPublisher(alarmEventRepository, deviceRepository,
+                producer, properties, mapper, clock);
+        when(alarmEventRepository.save(any(AlarmEvent.class))).thenAnswer(inv -> {
+            AlarmEvent event = inv.getArgument(0);
+            statusAtSave.add(event.getStatus());
+            if (event.getId() == null) {
+                event.setId(idSequence.incrementAndGet());
+            }
+            return event;
+        });
+        when(alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(), any(Instant.class))).thenReturn(0L);
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(true);
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    /** Advancing clock so the sliding-window tests can move time explicitly. */
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant start) {
+            this.now = start;
+        }
+
+        void advance(Duration d) {
+            now = now.plus(d);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    private AlarmEvent event(Long deviceId) {
+        AlarmEvent event = new AlarmEvent();
+        event.setSource(AlarmEventSource.COMMAND_TERMINAL);
+        event.setSeverity(AlarmSeverity.WARN);
+        event.setDeviceId(deviceId);
+        event.setProject(DeviceProject.LIVESTOCK);
+        event.setTitle("command setReportConfig FAILED");
+        event.setDetail("{\"deviceId\":7}");
+        return event;
+    }
+
+    private DeviceCommand failedRow() {
+        DeviceCommand row = new DeviceCommand();
+        row.setId(42L);
+        row.setDeviceId(DEVICE_ID);
+        row.setCommand("setReportConfig");
+        row.setStatus(DeviceCommandStatus.FAILED);
+        row.setTbRpcId(RPC_ID);
+        row.setCorrelationId("17");
+        row.setFailureReason("tb rpc timeout");
+        return row;
+    }
+
+    /** Captures all producer calls so far; expectedCalls doubles as an interaction tally. */
+    private List<NotifyRequestMessage> allMessages(int expectedCalls) {
+        ArgumentCaptor<NotifyRequestMessage> captor = ArgumentCaptor.forClass(NotifyRequestMessage.class);
+        verify(producer, times(expectedCalls)).publish(captor.capture());
+        return captor.getAllValues();
+    }
+
+    private List<NotifyRequestMessage> summaryMessages(int expectedCalls) {
+        return allMessages(expectedCalls).stream()
+                .filter(m -> m.title().startsWith("[AGGREGATED]"))
+                .toList();
+    }
+
+    private void publishEvents(int count, String dedupKey) {
+        for (int i = 0; i < count; i++) {
+            publisher.publish(event(DEVICE_ID), dedupKey, "body " + i);
+        }
+    }
+
+    // ------------------------------------------------- persist-then-publish
+
+    @Test
+    void persistThenPublishMarksRowPendingThenPublished() {
+        AlarmEvent e = event(DEVICE_ID);
+
+        publisher.publish(e, "cmd:1", "body");
+
+        assertEquals(List.of(AlarmEventStatus.PENDING, AlarmEventStatus.PUBLISHED), statusAtSave);
+        assertEquals(AlarmEventStatus.PUBLISHED, e.getStatus());
+    }
+
+    /** spec §5.6 v3.2: PENDING includes the MQ-degraded state; never re-thrown. */
+    @Test
+    void producerReturningFalseKeepsRowPending() {
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(false);
+
+        publisher.publish(event(DEVICE_ID), "cmd:1", "body");
+
+        assertEquals(List.of(AlarmEventStatus.PENDING), statusAtSave);
+    }
+
+    @Test
+    void producerThrowingKeepsRowPendingWithoutPropagating() {
+        when(producer.publish(any(NotifyRequestMessage.class)))
+                .thenThrow(new IllegalStateException("broker down"));
+
+        assertDoesNotThrow(() -> publisher.publish(event(DEVICE_ID), "cmd:1", "body"));
+
+        assertEquals(List.of(AlarmEventStatus.PENDING), statusAtSave);
+    }
+
+    /** The whole pipeline swallows repository failures too (red line). */
+    @Test
+    void repositoryFailureIsSwallowedWithoutPropagating() {
+        when(alarmEventRepository.save(any(AlarmEvent.class)))
+                .thenThrow(new IllegalStateException("db down"));
+
+        assertDoesNotThrow(() -> publisher.publish(event(DEVICE_ID), "cmd:1", "body"));
+
+        verify(producer, never()).publish(any(NotifyRequestMessage.class));
+    }
+
+    /** notify-enabled=false = persist-only transition state: no gate, no MQ. */
+    @Test
+    void notifyDisabledKeepsRowPendingWithoutAnyMqTraffic() {
+        properties.setNotifyEnabled(false);
+
+        publisher.publish(event(DEVICE_ID), "cmd:1", "body");
+
+        assertEquals(List.of(AlarmEventStatus.PENDING), statusAtSave);
+        verifyNoInteractions(producer);
+        verify(alarmEventRepository, never()).countBySourceAndDeviceIdAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(), any(Instant.class));
+    }
+
+    // ------------------------------------------ NOTIFY_REQUEST wire contract
+
+    /**
+     * Acceptance §9.16: payload JSON carries the business fields (source/
+     * severity/title/body/dedup-key) + the kernel M6 envelope (eventId UUID/
+     * occurredAt/serviceKey); recipient and channel-hints empty; hyphenated
+     * wire names via @JsonProperty.
+     */
+    @Test
+    void notifyRequestPayloadMatchesTheSpec56Contract() throws Exception {
+        publisher.publish(event(DEVICE_ID), "cmd:1", "body text");
+
+        NotifyRequestMessage m = allMessages(1).get(0);
+        assertEquals("COMMAND_TERMINAL", m.source());
+        assertEquals("WARN", m.severity());
+        assertEquals("command setReportConfig FAILED", m.title());
+        assertEquals("body text", m.body());
+        assertEquals("cmd:1", m.dedupKey());
+        assertNull(m.recipient());
+        assertNull(m.channelHints());
+        assertNull(m.tenantId());
+        assertEquals("devicehub", m.serviceKey());
+        assertEquals(T0, m.occurredAt());
+        UUID eventId = UUID.fromString(m.eventId()); // parseable = well-formed
+
+        // Wire shape: serialize with Boot-default-equivalent settings.
+        ObjectMapper wireMapper = new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        JsonNode json = wireMapper.readTree(wireMapper.writeValueAsString(m));
+        assertEquals(m.source(), json.path("source").asText());
+        assertEquals(m.severity(), json.path("severity").asText());
+        assertEquals(m.title(), json.path("title").asText());
+        assertEquals(m.body(), json.path("body").asText());
+        assertEquals(m.dedupKey(), json.path("dedup-key").asText());
+        assertEquals(m.serviceKey(), json.path("serviceKey").asText());
+        assertEquals(m.eventId(), json.path("eventId").asText());
+        assertTrue(json.has("channel-hints"), "hyphenated wire name must survive");
+        assertTrue(json.has("occurredAt"));
+    }
+
+    // ------------------------------------------------------ storm aggregation
+
+    /** Plan Task 10 acceptance: 11 same-key events → 10 PUBLISHED + 1 AGGREGATED + 1 summary. */
+    @Test
+    void elevenSameKeyEventsYieldTenPublishedOneAggregatedOneSummary() {
+        publishEvents(11, "cmd:1");
+
+        assertEquals(10, countOf(AlarmEventStatus.PUBLISHED));
+        assertEquals(1, countOf(AlarmEventStatus.AGGREGATED));
+        // every event saves PENDING first (audit floor); the 11th ends AGGREGATED
+        assertEquals(AlarmEventStatus.AGGREGATED, statusAtSave.get(statusAtSave.size() - 1));
+
+        List<NotifyRequestMessage> summaries = summaryMessages(11);
+        assertEquals(1, summaries.size());
+        NotifyRequestMessage s = summaries.get(0);
+        assertEquals("[AGGREGATED] COMMAND_TERMINAL", s.title());
+        assertTrue(s.body().contains("10"), "summary body must carry the window count");
+        assertEquals("aggregate:cmd:1", s.dedupKey());
+        assertEquals("devicehub", s.serviceKey());
+    }
+
+    /** Sustained storm: suppression continues, but no extra summaries in-window. */
+    @Test
+    void sustainedStormKeepsAggregatingWithoutExtraSummaries() {
+        publishEvents(13, "cmd:1");
+
+        assertEquals(10, countOf(AlarmEventStatus.PUBLISHED));
+        assertEquals(3, countOf(AlarmEventStatus.AGGREGATED));
+        assertEquals(1, summaryMessages(11).size(), "one summary per window, not per row");
+    }
+
+    /**
+     * Sliding-window boundary: 61 s later the window has slid empty, a new
+     * event publishes normally again, and a NEW exceedance sends a NEW
+     * summary (latch expired).
+     */
+    @Test
+    void windowSlideReallowsPublishingAndRearmsTheSummary() {
+        publishEvents(11, "cmd:1"); // 10 published + 1 aggregated + summary #1
+        clock.advance(Duration.ofSeconds(61));
+        publishEvents(11, "cmd:1"); // 10 published (12..21) + 1 aggregated (22) + summary #2
+
+        assertEquals(20, countOf(AlarmEventStatus.PUBLISHED));
+        assertEquals(2, countOf(AlarmEventStatus.AGGREGATED));
+        assertEquals(2, summaryMessages(22).size(), "latch expired with the old window → fresh summary");
+    }
+
+    /**
+     * Restart re-seed: cold in-process window + DB window already holding
+     * ≥ threshold rows for the same source+device → keep suppressing (and
+     * summarize once), never publish into an ongoing storm.
+     */
+    @Test
+    void coldWindowWithFullDbWindowAggregatesViaReseedCount() {
+        when(alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
+                eq(AlarmEventSource.COMMAND_TERMINAL), eq(DEVICE_ID), any(Instant.class)))
+                .thenReturn(10L);
+
+        publisher.publish(event(DEVICE_ID), "cmd:99", "body");
+
+        assertEquals(List.of(AlarmEventStatus.PENDING, AlarmEventStatus.AGGREGATED), statusAtSave);
+        assertEquals(1, summaryMessages(1).size());
+    }
+
+    /** Below-threshold DB count does not suppress a cold window. */
+    @Test
+    void coldWindowWithSmallDbCountPublishesNormally() {
+        when(alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(), any(Instant.class))).thenReturn(5L);
+
+        publisher.publish(event(DEVICE_ID), "cmd:99", "body");
+
+        assertEquals(List.of(AlarmEventStatus.PENDING, AlarmEventStatus.PUBLISHED), statusAtSave);
+    }
+
+    /** Distinct dedup-keys have independent windows (no cross-key suppression). */
+    @Test
+    void distinctKeysHaveIndependentWindows() {
+        for (int i = 1; i <= 11; i++) {
+            publisher.publish(event(DEVICE_ID), "cmd:" + i, "body");
+        }
+
+        assertEquals(11, countOf(AlarmEventStatus.PUBLISHED));
+        assertEquals(0, countOf(AlarmEventStatus.AGGREGATED));
+        verify(producer, times(11)).publish(any(NotifyRequestMessage.class));
+    }
+
+    // ------------------------------------------ command terminal event shape
+
+    /** Plan Task 10 field list: source/severity/title/detail/dedup-key/project. */
+    @Test
+    void onCommandTerminalBuildsTheFullEventAndPublishes() throws Exception {
+        RegisteredDevice device = new RegisteredDevice();
+        device.setId(DEVICE_ID);
+        device.setDevEui(DEV_EUI);
+        device.setProject(DeviceProject.LIVESTOCK);
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device));
+        DeviceCommand row = failedRow();
+
+        publisher.onCommandTerminal(row);
+
+        ArgumentCaptor<AlarmEvent> captor = ArgumentCaptor.forClass(AlarmEvent.class);
+        verify(alarmEventRepository, times(2)).save(captor.capture());
+        AlarmEvent e = captor.getValue();
+        assertEquals(AlarmEventSource.COMMAND_TERMINAL, e.getSource());
+        assertEquals(AlarmSeverity.WARN, e.getSeverity());
+        assertEquals(Long.valueOf(DEVICE_ID), e.getDeviceId());
+        assertEquals(DeviceProject.LIVESTOCK, e.getProject());
+        assertEquals("command setReportConfig FAILED", e.getTitle());
+
+        JsonNode detail = mapper.readTree(e.getDetail());
+        assertEquals(7, detail.path("deviceId").asLong());
+        assertEquals(DEV_EUI, detail.path("devEui").asText());
+        assertEquals("setReportConfig", detail.path("command").asText());
+        assertEquals("FAILED", detail.path("status").asText());
+        assertEquals("tb rpc timeout", detail.path("failureReason").asText());
+        assertEquals("17", detail.path("correlationId").asText());
+        assertEquals(RPC_ID.toString(), detail.path("tbRpcId").asText());
+        assertTrue(detail.has("occurredAt"));
+
+        NotifyRequestMessage m = allMessages(1).get(0);
+        assertEquals("cmd:42", m.dedupKey());
+        assertEquals("command setReportConfig FAILED", m.title());
+        assertTrue(m.body().contains("FAILED"));
+        assertTrue(m.body().contains("tb rpc timeout"));
+        assertEquals(AlarmEventStatus.PUBLISHED, e.getStatus());
+    }
+
+    /** The publisher resolves the device itself; a missing device must not fail the event. */
+    @Test
+    void onCommandTerminalWithoutDeviceStillBuildsTheEvent() {
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.empty());
+
+        publisher.onCommandTerminal(failedRow());
+
+        ArgumentCaptor<AlarmEvent> captor = ArgumentCaptor.forClass(AlarmEvent.class);
+        verify(alarmEventRepository, times(2)).save(captor.capture());
+        assertNull(captor.getValue().getProject());
+        assertTrue(captor.getValue().getTitle().contains("FAILED"));
+    }
+
+    /** Red line: any failure inside the event build/save/publish must not propagate. */
+    @Test
+    void onCommandTerminalSwallowsEveryFailure() {
+        when(deviceRepository.findById(DEVICE_ID))
+                .thenThrow(new IllegalStateException("db down"));
+
+        assertDoesNotThrow(() -> publisher.onCommandTerminal(failedRow()));
+
+        verify(producer, never()).publish(any(NotifyRequestMessage.class));
+    }
+
+    // ------------------------------------------------------------- tallying
+
+    private long countOf(AlarmEventStatus status) {
+        return statusAtSave.stream().filter(s -> s == status).count();
+    }
+}

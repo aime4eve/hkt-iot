@@ -1,6 +1,7 @@
 package com.hkt.devicehub.application.command;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.QueueStatus;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.Submission;
 import com.hkt.devicehub.domain.model.DeviceCommand;
@@ -61,6 +62,7 @@ class CommandReaperTest {
     private RegisteredDeviceRepository deviceRepository;
     private DownlinkQueuePort queuePort;
     private CommandProperties properties;
+    private AlarmEventPublisher alarmEventPublisher;
     private CommandReaper reaper;
     private final ObjectMapper mapper = new ObjectMapper();
     private final DownlinkEncoder encoder = new DownlinkEncoder(Clock.fixed(NOW, ZoneOffset.UTC));
@@ -70,10 +72,11 @@ class CommandReaperTest {
         commandRepository = mock(DeviceCommandRepository.class);
         deviceRepository = mock(RegisteredDeviceRepository.class);
         queuePort = mock(DownlinkQueuePort.class);
+        alarmEventPublisher = mock(AlarmEventPublisher.class);
         properties = new CommandProperties(); // defaults: enabled, floor 1800
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         reaper = new CommandReaper(commandRepository, deviceRepository, queuePort,
-                encoder, mapper, properties, clock);
+                encoder, mapper, properties, clock, alarmEventPublisher);
         when(commandRepository.save(any(DeviceCommand.class))).thenAnswer(inv -> inv.getArgument(0));
         when(commandRepository.findByStatusIn(anyCollection())).thenReturn(List.of());
         when(commandRepository.findByStatusAndTbRpcIdIsNullAndCreatedAtBefore(any(), any(Instant.class)))
@@ -680,5 +683,62 @@ class CommandReaperTest {
 
         verifyNoInteractions(queuePort);
         verify(commandRepository, never()).save(any(DeviceCommand.class));
+    }
+
+    // ---------------------------------------------- alarm wiring (task 10)
+
+    /**
+     * Plan Task 10 wiring: every toFailed verdict (here "tb rpc failed"; the
+     * TIMEOUT/DELETED/NOT_FOUND paths share the same transition method) fires
+     * one COMMAND_TERMINAL alarm with the already-FAILED row.
+     */
+    @Test
+    void failedTransitionFiresCommandTerminalAlarm() {
+        DeviceCommand row = pendingRow(RPC_A);
+        givenInFlight(row);
+        when(queuePort.getStatus(RPC_A)).thenReturn(QueueStatus.FAILED);
+
+        reaper.reap();
+
+        assertEquals(DeviceCommandStatus.FAILED, row.getStatus());
+        ArgumentCaptor<DeviceCommand> alarmed = ArgumentCaptor.forClass(DeviceCommand.class);
+        verify(alarmEventPublisher).onCommandTerminal(alarmed.capture());
+        assertEquals(DeviceCommandStatus.FAILED, alarmed.getValue().getStatus());
+    }
+
+    /** Plan Task 10 wiring: the EXPIRED transition fires the alarm likewise. */
+    @Test
+    void expiredTransitionFiresCommandTerminalAlarm() {
+        DeviceCommand row = pendingRow(RPC_A);
+        givenInFlight(row);
+        when(queuePort.getStatus(RPC_A)).thenReturn(QueueStatus.EXPIRED);
+
+        reaper.reap();
+
+        assertEquals(DeviceCommandStatus.EXPIRED, row.getStatus());
+        ArgumentCaptor<DeviceCommand> alarmed = ArgumentCaptor.forClass(DeviceCommand.class);
+        verify(alarmEventPublisher).onCommandTerminal(alarmed.capture());
+        assertEquals(DeviceCommandStatus.EXPIRED, alarmed.getValue().getStatus());
+    }
+
+    /**
+     * UNACKED is "outcome unknown", not a failure (spec §5.1) — spec §5.6:
+     * no alarm event, no NOTIFY_REQUEST. Same for the SENT observation
+     * transition (non-terminal).
+     */
+    @Test
+    void unackedAndSentTransitionsDoNotFireAlarms() {
+        // snapshot 7200 dominates idle 1800: window = 2×7200 = 14400 — one row
+        // one second past it (UNACKED), one row well inside it (stays SENT;
+        // the Reaper never queries the queue for SENT rows).
+        DeviceCommand unacked = sentRow(NOW.minusSeconds(14_401), 7200, reportPayloadJson(30));
+        DeviceCommand sent = sentRow(NOW.minusSeconds(60), 7200, reportPayloadJson(30));
+        givenInFlight(unacked, sent);
+
+        reaper.reap();
+
+        assertEquals(DeviceCommandStatus.UNACKED, unacked.getStatus());
+        assertEquals(DeviceCommandStatus.SENT, sent.getStatus());
+        verifyNoInteractions(alarmEventPublisher);
     }
 }
