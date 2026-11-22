@@ -825,7 +825,10 @@ class CommandReaperTest {
 
         verify(commandRepository).casTransitionToUnacked(eq(unacked.getId()), any(Instant.class));
         verify(commandRepository, never()).casTransitionToUnacked(eq(sent.getId()), any(Instant.class));
-        verifyNoInteractions(alarmEventPublisher);
+        // C3: the retry sweep runs every round; the assertion is "no command
+        // alarm produced", not "the publisher mock untouched".
+        verify(alarmEventPublisher).retryPending();
+        verify(alarmEventPublisher, never()).onCommandTerminal(any(DeviceCommand.class));
     }
 
     // --------------------------------------- task 11 mounts (silence+metrics)

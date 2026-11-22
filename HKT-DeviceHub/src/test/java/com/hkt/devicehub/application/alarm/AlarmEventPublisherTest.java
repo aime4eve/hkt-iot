@@ -87,7 +87,7 @@ class AlarmEventPublisherTest {
         clock = new MutableClock(T0);
         meterRegistry = new SimpleMeterRegistry();
         publisher = new AlarmEventPublisher(alarmEventRepository, deviceRepository,
-                producer, properties, mapper, clock, meterRegistry);
+                producer, properties, mapper, clock, meterRegistry, Runnable::run);
         when(alarmEventRepository.save(any(AlarmEvent.class))).thenAnswer(inv -> {
             AlarmEvent event = inv.getArgument(0);
             statusAtSave.add(event.getStatus());
@@ -96,8 +96,8 @@ class AlarmEventPublisherTest {
             }
             return event;
         });
-        when(alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
-                any(AlarmEventSource.class), any(), any(Instant.class))).thenReturn(0L);
+        when(alarmEventRepository.countBySourceAndDeviceIdAndIdNotAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(), any(), any(Instant.class))).thenReturn(0L);
         when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(true);
     }
 
@@ -225,8 +225,8 @@ class AlarmEventPublisherTest {
 
         assertEquals(List.of(AlarmEventStatus.PENDING), statusAtSave);
         verifyNoInteractions(producer);
-        verify(alarmEventRepository, never()).countBySourceAndDeviceIdAndCreatedAtAfter(
-                any(AlarmEventSource.class), any(), any(Instant.class));
+        verify(alarmEventRepository, never()).countBySourceAndDeviceIdAndIdNotAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(), any(), any(Instant.class));
     }
 
     // ------------------------------------------ NOTIFY_REQUEST wire contract
@@ -248,7 +248,7 @@ class AlarmEventPublisherTest {
         assertEquals("body text", m.body());
         assertEquals("cmd:1", m.dedupKey());
         assertNull(m.recipient());
-        assertNull(m.channelHints());
+        assertEquals(List.of(), m.channelHints());
         assertNull(m.tenantId());
         assertEquals("devicehub", m.serviceKey());
         assertEquals(T0, m.occurredAt());
@@ -324,8 +324,8 @@ class AlarmEventPublisherTest {
      */
     @Test
     void coldWindowWithFullDbWindowAggregatesViaReseedCount() {
-        when(alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
-                eq(AlarmEventSource.COMMAND_TERMINAL), eq(DEVICE_ID), any(Instant.class)))
+        when(alarmEventRepository.countBySourceAndDeviceIdAndIdNotAndCreatedAtAfter(
+                eq(AlarmEventSource.COMMAND_TERMINAL), eq(DEVICE_ID), any(), any(Instant.class)))
                 .thenReturn(10L);
 
         publisher.publish(event(DEVICE_ID), "cmd:99", "body");
@@ -337,8 +337,8 @@ class AlarmEventPublisherTest {
     /** Below-threshold DB count does not suppress a cold window. */
     @Test
     void coldWindowWithSmallDbCountPublishesNormally() {
-        when(alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
-                any(AlarmEventSource.class), any(), any(Instant.class))).thenReturn(5L);
+        when(alarmEventRepository.countBySourceAndDeviceIdAndIdNotAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(), any(), any(Instant.class))).thenReturn(5L);
 
         publisher.publish(event(DEVICE_ID), "cmd:99", "body");
 
@@ -355,6 +355,88 @@ class AlarmEventPublisherTest {
         assertEquals(11, countOf(AlarmEventStatus.PUBLISHED));
         assertEquals(0, countOf(AlarmEventStatus.AGGREGATED));
         verify(producer, times(11)).publish(any(NotifyRequestMessage.class));
+    }
+
+    // ------------------------------------------ MR-4 review C-group tests
+
+    /**
+     * C2: a per-device storm of 11 DIFFERENT commands failing within the
+     * window aggregates — 10 published + 1 AGGREGATED + exactly 1 summary
+     * (row-keyed dedup-keys made this impossible before the fix).
+     */
+    @Test
+    void elevenDifferentCommandsOnOneDeviceAggregate() {
+        RegisteredDevice device = new RegisteredDevice();
+        device.setId(DEVICE_ID);
+        device.setDevEui(DEV_EUI);
+        device.setProject(DeviceProject.LIVESTOCK);
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device));
+
+        for (int i = 1; i <= 11; i++) {
+            DeviceCommand row = failedRow();
+            row.setId((long) i);
+            publisher.onCommandTerminal(row);
+        }
+
+        assertEquals(10, countOf(AlarmEventStatus.PUBLISHED));
+        assertEquals(1, countOf(AlarmEventStatus.AGGREGATED));
+        List<NotifyRequestMessage> messages = allMessages(11);
+        assertEquals(1, messages.stream().filter(m -> m.title().startsWith("[AGGREGATED]")).count());
+    }
+
+    /** C3: an MQ-degraded PENDING row is retried by the sweep and lands PUBLISHED. */
+    @Test
+    void pendingRowIsRetriedByTheSweepAndPublished() {
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(false);
+        AlarmEvent e = event(DEVICE_ID);
+        publisher.publish(e, "cmd:7", "body");
+        assertEquals(AlarmEventStatus.PENDING, e.getStatus());
+
+        clock.advance(Duration.ofSeconds(61));
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(true);
+        when(alarmEventRepository.findTop20ByStatusOrderByCreatedAtAsc(AlarmEventStatus.PENDING))
+                .thenReturn(List.of(e));
+
+        publisher.retryPending();
+
+        assertEquals(AlarmEventStatus.PUBLISHED, e.getStatus());
+    }
+
+    /** C3: a PENDING row older than 1 h that still fails is SUPPRESSED. */
+    @Test
+    void pendingRowOlderThanAnHourIsSuppressed() throws Exception {
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(false);
+        AlarmEvent e = event(DEVICE_ID);
+        publisher.publish(e, "cmd:7", "body");
+        clock.advance(Duration.ofHours(2));
+        when(alarmEventRepository.findTop20ByStatusOrderByCreatedAtAsc(AlarmEventStatus.PENDING))
+                .thenReturn(List.of(e));
+
+        publisher.retryPending();
+
+        assertEquals(AlarmEventStatus.SUPPRESSED, e.getStatus());
+        JsonNode detail = mapper.readTree(e.getDetail());
+        assertTrue(detail.has("notifyRetryCount"));
+        assertTrue(detail.has("suppressedAt"));
+    }
+
+    /** C4: a saturated publish pool leaves the row PENDING and counts a failure. */
+    @Test
+    void saturatedPoolLeavesRowPendingAndCounts() {
+        AlarmEventPublisher rejecting = new AlarmEventPublisher(
+                alarmEventRepository, deviceRepository, producer, properties, mapper,
+                clock, meterRegistry, task -> { throw new java.util.concurrent.RejectedExecutionException("full"); });
+
+        rejecting.publish(event(DEVICE_ID), "cmd:7", "body");
+
+        assertEquals(List.of(AlarmEventStatus.PENDING), statusAtSave);
+        assertTrue(meterRegistry.get("devicehub.alarm.failed").counter().count() >= 1);
+    }
+
+    /** C3: the PENDING backlog gauge is registered at construction. */
+    @Test
+    void pendingBacklogGaugeIsRegistered() {
+        assertTrue(meterRegistry.get("devicehub.alarm.pending").gauge().value() >= 0);
     }
 
     // ------------------------------------------ command terminal event shape
@@ -391,7 +473,7 @@ class AlarmEventPublisherTest {
         assertTrue(detail.has("occurredAt"));
 
         NotifyRequestMessage m = allMessages(1).get(0);
-        assertEquals("cmd:42", m.dedupKey());
+        assertEquals("cmd:7", m.dedupKey());
         assertEquals("command setReportConfig FAILED", m.title());
         assertTrue(m.body().contains("FAILED"));
         assertTrue(m.body().contains("tb rpc timeout"));

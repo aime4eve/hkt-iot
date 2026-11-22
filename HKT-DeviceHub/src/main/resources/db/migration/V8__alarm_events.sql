@@ -39,3 +39,6 @@ CREATE TABLE alarm_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_alarm_events_source_device ON alarm_events (source, device_id, created_at DESC);
+-- MR-4 review C1: the project-wide CRITICAL dedup query filters
+-- source+project+created_at (device_id IS NULL) — served by this index.
+CREATE INDEX idx_alarm_events_source_project ON alarm_events (source, project, created_at DESC);

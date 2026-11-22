@@ -2,6 +2,7 @@ package com.hkt.devicehub.application.alarm;
 
 import com.hkt.devicehub.domain.alarm.AlarmEvent;
 import com.hkt.devicehub.domain.alarm.AlarmEventSource;
+import com.hkt.devicehub.domain.alarm.AlarmEventStatus;
 import com.hkt.devicehub.domain.model.DeviceProject;
 import com.hkt.devicehub.domain.model.RegisteredDevice;
 import com.hkt.devicehub.domain.model.RegistrationStatus;
@@ -197,8 +198,9 @@ public class DeviceSilenceMonitor {
         if (projectWide) {
             // Ruling 4: while the condition holds, individual WARNs for this
             // project are suppressed — independent of the CRITICAL's own dedup.
-            if (!alarmEventRepository.existsBySourceAndProjectAndCreatedAtAfter(
-                    AlarmEventSource.DEVICE_SILENT, project, dedupCutoff)) {
+            if (!alarmEventRepository.existsBySourceAndProjectAndDeviceIdIsNullAndStatusInAndCreatedAtAfter(
+                    AlarmEventSource.DEVICE_SILENT, project,
+                    List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED), dedupCutoff)) {
                 publisher.onProjectSilent(project, judgeable.size(), silent.size(),
                         longestSilence(silent, now));
             } else {
@@ -232,8 +234,11 @@ public class DeviceSilenceMonitor {
     /** DB-backed per-device silence dedup, then the publisher entry point. */
     private void alertDeviceSilent(RegisteredDevice device, Instant now,
                                    Instant dedupCutoff, Round round) {
-        if (alarmEventRepository.existsBySourceAndDeviceIdAndCreatedAtAfter(
-                AlarmEventSource.DEVICE_SILENT, device.getId(), dedupCutoff)) {
+        // C3: only delivered (PUBLISHED) or folded (AGGREGATED) rows count —
+        // a PENDING row means the MQ send failed, not "already alerted".
+        if (alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                AlarmEventSource.DEVICE_SILENT, device.getId(),
+                List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED), dedupCutoff)) {
             round.deduped++;
             return; // ruling 3: DB-backed dedup — restart does not re-raise
         }
@@ -283,8 +288,9 @@ public class DeviceSilenceMonitor {
                 if (device.getConsecutiveFailures() < threshold) {
                     continue; // boundary: below threshold stays quiet
                 }
-                if (alarmEventRepository.existsBySourceAndDeviceIdAndCreatedAtAfter(
-                        AlarmEventSource.INTEGRATION, device.getId(), dedupCutoff)) {
+                if (alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                        AlarmEventSource.INTEGRATION, device.getId(),
+                        List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED), dedupCutoff)) {
                     round.deduped++;
                     continue;
                 }

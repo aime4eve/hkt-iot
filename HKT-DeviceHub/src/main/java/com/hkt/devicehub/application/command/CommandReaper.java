@@ -212,6 +212,9 @@ public class CommandReaper {
         }
         sweepZombies(zombies, t);
         reconcileExpectedIntervals(t);
+        // C3: MQ-degraded PENDING alarm rows get their retry sweep here —
+        // publisher swallows its own failures (red line holds).
+        alarmEventPublisher.retryPending();
         sweepSilence();
         log.info("[CommandReaper] scan done: sent={} expired={} failed={} unacked={} zombieRequeued={} "
                         + "zombieFailed={} reconciled={} skipped={} in {} ms",

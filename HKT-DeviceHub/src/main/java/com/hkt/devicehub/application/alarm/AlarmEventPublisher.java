@@ -16,7 +16,6 @@ import com.hkt.devicehub.infrastructure.mq.NotifyRequestMessage;
 import com.hkt.devicehub.infrastructure.mq.NotifyRequestProducer;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +26,8 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -83,7 +84,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  * the publisher itself dedups only via the storm gate.</p>
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class AlarmEventPublisher {
 
@@ -112,19 +112,47 @@ public class AlarmEventPublisher {
     private final Clock clock;
     private final MeterRegistry meterRegistry;
 
+    /**
+     * MR-4 review C4: the MQ send runs on a dedicated bounded pool, never on
+     * a REST request thread or the shared {@code scheduling-1} (a slow broker
+     * must not stall the Reaper's sibling scheduled jobs). Tests inject a
+     * same-thread executor for determinism.
+     */
+    private final Executor alarmPublishExecutor;
+
     /** In-process storm-aggregation state, one per dedup-key (P-3). */
     private final ConcurrentHashMap<String, WindowState> windows = new ConcurrentHashMap<>();
 
     /** Gate call counter driving the periodic dead-window sweep. */
     private final AtomicInteger gateCalls = new AtomicInteger();
 
+    public AlarmEventPublisher(AlarmEventRepository alarmEventRepository,
+                               RegisteredDeviceRepository deviceRepository,
+                               NotifyRequestProducer notifyRequestProducer,
+                               AlarmProperties properties,
+                               ObjectMapper objectMapper,
+                               Clock clock,
+                               MeterRegistry meterRegistry,
+                               Executor alarmPublishExecutor) {
+        this.alarmEventRepository = alarmEventRepository;
+        this.deviceRepository = deviceRepository;
+        this.notifyRequestProducer = notifyRequestProducer;
+        this.properties = properties;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
+        this.meterRegistry = meterRegistry;
+        this.alarmPublishExecutor = alarmPublishExecutor;
+        registerPendingGauge(); // C3: PENDING backlog gauge, registered once
+    }
+
     /**
      * Alarm event for a command terminal transition (spec §5.6 event-source
-     * matrix: FAILED/EXPIRED fire ONCE at the transition site — the dedup-key
-     * {@code cmd:<commandId>} makes that structural, a terminal state never
-     * revives; UNACKED is deliberately NOT wired — "outcome unknown", not a
-     * failure). Called AFTER the transition is persisted; safe to call from
-     * any state-machine site because everything below is swallowed.
+     * matrix: FAILED/EXPIRED fire ONCE at the transition site — a terminal
+     * state never revives; UNACKED is deliberately NOT wired ("outcome
+     * unknown", not a failure). MR-4 review C2: the dedup-key is
+     * {@code cmd:<deviceId>} so a per-device storm aggregates. Called AFTER
+     * the transition is persisted; safe to call from any state-machine site
+     * because everything below is swallowed.
      */
     public void onCommandTerminal(DeviceCommand row) {
         try {
@@ -139,7 +167,10 @@ public class AlarmEventPublisher {
             String body = "command " + row.getCommand() + " on device " + row.getDeviceId()
                     + " reached terminal status " + row.getStatus().name()
                     + (row.getFailureReason() != null ? " — " + row.getFailureReason() : "");
-            publish(event, "cmd:" + row.getId(), body);
+            // C2: key by DEVICE, not by row — a storm of 11 different
+            // commands failing on one device must aggregate (row-keyed keys
+            // were all unique and the gate never fired).
+            publish(event, "cmd:" + row.getDeviceId(), body);
         } catch (Exception e) {
             // Red line: an alarm-pipeline failure must never fail the command
             // transition that triggered it — swallow + WARN only.
@@ -284,6 +315,9 @@ public class AlarmEventPublisher {
      */
     public void publish(AlarmEvent event, String dedupKey, String notifyBody) {
         try {
+            // E: createdAt comes from the injected Clock (single clock baseline,
+            // spec §7.3 v3.3) — the entity's @PrePersist Instant.now() is gone.
+            event.setCreatedAt(clock.instant());
             event.setStatus(AlarmEventStatus.PENDING);
             AlarmEvent saved = alarmEventRepository.save(event);
 
@@ -292,6 +326,39 @@ public class AlarmEventPublisher {
                 // no aggregation gate (nothing to protect, console sees all).
                 log.debug("[AlarmEvent] notify disabled — event {} stays PENDING", saved.getId());
                 return;
+            }
+            // C4: gate + MQ send run on the dedicated bounded pool — the
+            // caller (REST request thread / scheduling-1) returns immediately
+            // after the durable PENDING persist. The saved entity (detached,
+            // single-instance P-3, no concurrent writer) crosses threads.
+            submitPublishTask(saved, dedupKey, notifyBody);
+        } catch (Exception e) {
+            counter("devicehub.alarm.failed").increment();
+            log.warn("[AlarmEvent] publish pipeline failed for event {}: {}",
+                    event.getTitle(), summarize(e));
+        }
+    }
+
+    /**
+     * C4: the async half of {@link #publish} — reload the persisted row (the
+     * caller's entity is a detached snapshot), run the storm gate, send, and
+     * land the terminal status. Queue-full (bounded pool saturated) leaves
+     * the row PENDING and counts — the retry sweep (C3) picks it up.
+     */
+    private void submitPublishTask(AlarmEvent saved, String dedupKey, String notifyBody) {
+        try {
+            alarmPublishExecutor.execute(() -> doPublish(saved, dedupKey, notifyBody));
+        } catch (RejectedExecutionException e) {
+            counter("devicehub.alarm.failed").increment();
+            log.warn("[AlarmEvent] publish queue saturated — event {} stays PENDING for the retry sweep",
+                    saved.getId());
+        }
+    }
+
+    private void doPublish(AlarmEvent saved, String dedupKey, String notifyBody) {
+        try {
+            if (saved.getStatus() != AlarmEventStatus.PENDING) {
+                return; // retried away / suppressed meanwhile
             }
             if (gate(saved, dedupKey) == GateDecision.AGGREGATE) {
                 counter("devicehub.alarm.aggregated").increment();
@@ -306,15 +373,138 @@ public class AlarmEventPublisher {
                 alarmEventRepository.save(saved);
             } else {
                 // MQ degraded (producer already WARN-logged): row stays PENDING
-                // per the v3.2 status semantics; the pipeline itself continues.
+                // per the v3.2 status semantics; the retry sweep (C3) picks it up.
                 counter("devicehub.alarm.failed").increment();
                 log.warn("[AlarmEvent] NOTIFY_REQUEST degraded — event {} stays PENDING", saved.getId());
             }
         } catch (Exception e) {
             counter("devicehub.alarm.failed").increment();
-            log.warn("[AlarmEvent] publish pipeline failed for event {}: {}",
-                    event.getTitle(), summarize(e));
+            log.warn("[AlarmEvent] async publish failed for event {}: {}", saved.getId(), summarize(e));
         }
+    }
+
+    /**
+     * MR-4 review C3: MQ-failed rows must not rot as PENDING forever, and a
+     * PENDING row must not silence the monitor's dedup window either (only
+     * PUBLISHED/AGGREGATED count there). Called once per Reaper round:
+     * oldest ≤20 PENDING rows, ≥60 s between attempts per row, and rows
+     * older than 1 h that still fail are SUPPRESSED (attempt count recorded
+     * in detail JSONB — no new migration).
+     */
+    public void retryPending() {
+        try {
+            for (AlarmEvent row : alarmEventRepository.findTop20ByStatusOrderByCreatedAtAsc(
+                    AlarmEventStatus.PENDING)) {
+                retryOne(row);
+            }
+        } catch (Exception e) {
+            log.warn("[AlarmEvent] retry sweep failed: {}", summarize(e));
+        }
+    }
+
+    private void retryOne(AlarmEvent row) {
+        try {
+            Instant created = row.getCreatedAt();
+            Instant lastAttempt = lastNotifyAttempt(row);
+            Instant now = clock.instant();
+            if (lastAttempt != null && lastAttempt.isAfter(now.minusSeconds(60))) {
+                return; // per-row retry spacing (C3)
+            }
+            String dedupKey = deriveKey(row);
+            if (created.isBefore(now.minusSeconds(3600))) {
+                int attempts = notifyRetryCount(row);
+                ObjectNode detail = row.getDetail() == null || row.getDetail().isBlank()
+                        ? objectMapper.createObjectNode()
+                        : (ObjectNode) objectMapper.readTree(row.getDetail());
+                detail.put("notifyRetryCount", attempts);
+                detail.put("suppressedAt", now.toString());
+                row.setDetail(detail.toString());
+                row.setStatus(AlarmEventStatus.SUPPRESSED);
+                alarmEventRepository.save(row);
+                counter("devicehub.alarm.suppressed").increment();
+                log.warn("[AlarmEvent] event {} SUPPRESSED after {} failed attempt(s) (>1h PENDING)",
+                        row.getId(), attempts);
+                return;
+            }
+            markAttempt(row, now);
+            boolean sent = notifyRequestProducer.publish(toNotifyRequest(row, dedupKey, notifyBodyOf(row)));
+            if (sent) {
+                counter("devicehub.alarm.published").increment();
+                row.setStatus(AlarmEventStatus.PUBLISHED);
+                alarmEventRepository.save(row);
+            }
+            // else: stays PENDING, attempt recorded — the next sweep retries.
+        } catch (Exception e) {
+            log.warn("[AlarmEvent] retry of event {} failed (row untouched): {}", row.getId(), summarize(e));
+        }
+    }
+
+    /** C3 gauge: durable PENDING backlog visible on /actuator/prometheus. */
+    private void registerPendingGauge() {
+        io.micrometer.core.instrument.Gauge.builder("devicehub.alarm.pending",
+                () -> alarmEventRepository.countByStatus(AlarmEventStatus.PENDING))
+                .description("alarm_events rows in PENDING (MQ-degraded backlog, MR-4 review C3)")
+                .register(meterRegistry);
+    }
+
+    /** Attempt bookkeeping lives in detail JSONB (no new migration, C3). */
+    private void markAttempt(AlarmEvent row, Instant now) {
+        try {
+            ObjectNode detail = row.getDetail() == null || row.getDetail().isBlank()
+                    ? objectMapper.createObjectNode()
+                    : (ObjectNode) objectMapper.readTree(row.getDetail());
+            detail.put("notifyRetryCount", notifyRetryCount(row) + 1);
+            detail.put("lastNotifyAttemptAt", now.toString());
+            row.setDetail(detail.toString());
+        } catch (Exception e) {
+            log.warn("[AlarmEvent] attempt bookkeeping for event {} failed: {}", row.getId(), summarize(e));
+        }
+    }
+
+    private int notifyRetryCount(AlarmEvent row) {
+        try {
+            return row.getDetail() == null || row.getDetail().isBlank()
+                    ? 0
+                    : objectMapper.readTree(row.getDetail()).path("notifyRetryCount").asInt(0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private Instant lastNotifyAttempt(AlarmEvent row) {
+        try {
+            String ts = row.getDetail() == null || row.getDetail().isBlank()
+                    ? null
+                    : objectMapper.readTree(row.getDetail()).path("lastNotifyAttemptAt").asText(null);
+            return ts == null ? null : Instant.parse(ts);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Human body for a retried event: the original notifyBody is not
+     * persisted, so the title carries the message (the structured context is
+     * in detail).
+     */
+    private String notifyBodyOf(AlarmEvent row) {
+        return row.getTitle();
+    }
+
+    /**
+     * C3: the dedup-key of a persisted event, reconstructed from
+     * source/device/project (the key itself is not persisted). Must stay in
+     * sync with the key builders in the {@code onXxx} entry points.
+     */
+    private String deriveKey(AlarmEvent row) {
+        return switch (row.getSource()) {
+            case COMMAND_TERMINAL -> "cmd:" + row.getDeviceId();
+            case DEVICE_SILENT -> row.getDeviceId() != null
+                    ? KEY_SILENCE_DEVICE + row.getDeviceId()
+                    : KEY_SILENCE_PROJECT + (row.getProject() != null ? row.getProject().name() : "unknown");
+            case DEVICE_SILENT_RESOLVED -> KEY_RESOLVED_DEVICE + row.getDeviceId();
+            case INTEGRATION -> KEY_INTEGRATION_DEVICE + row.getDeviceId();
+        };
     }
 
     /** Publish-outcome counter (plan Task 11 metric group ②: 告警发布成败). */
@@ -343,8 +533,10 @@ public class AlarmEventPublisher {
             // DB window that already holds >= threshold rows for the same
             // source+device → keep the suppression running.
             if (state.sends.isEmpty() && saved.getDeviceId() != null) {
-                long dbCount = alarmEventRepository.countBySourceAndDeviceIdAndCreatedAtAfter(
-                        saved.getSource(), saved.getDeviceId(), cutoff);
+                // C2: exclude the current row — it was persisted moments ago
+                // and would otherwise inflate the window count by one.
+                long dbCount = alarmEventRepository.countBySourceAndDeviceIdAndIdNotAndCreatedAtAfter(
+                        saved.getSource(), saved.getDeviceId(), saved.getId(), cutoff);
                 if (dbCount >= threshold) {
                     return aggregate(state, saved, dedupKey, dbCount, cutoff);
                 }
@@ -385,7 +577,7 @@ public class AlarmEventPublisher {
                 UUID.randomUUID().toString(), clock.instant(),
                 NotifyRequestMessage.SERVICE_KEY, null,
                 saved.getSource().name(), saved.getSeverity().name(),
-                null, null,
+                null, java.util.List.of(),
                 truncate(title), body, "aggregate:" + dedupKey);
         boolean sent = notifyRequestProducer.publish(summary);
         if (!sent) {
@@ -521,7 +713,7 @@ public class AlarmEventPublisher {
                 event.getSource().name(),
                 event.getSeverity().name(),
                 null,
-                null,
+                java.util.List.of(),
                 event.getTitle(),
                 notifyBody != null ? notifyBody : event.getTitle(),
                 dedupKey);

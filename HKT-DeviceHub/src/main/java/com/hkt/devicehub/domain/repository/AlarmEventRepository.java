@@ -2,10 +2,13 @@ package com.hkt.devicehub.domain.repository;
 
 import com.hkt.devicehub.domain.alarm.AlarmEvent;
 import com.hkt.devicehub.domain.alarm.AlarmEventSource;
+import com.hkt.devicehub.domain.alarm.AlarmEventStatus;
 import com.hkt.devicehub.domain.model.DeviceProject;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -37,12 +40,39 @@ public interface AlarmEventRepository extends JpaRepository<AlarmEvent, Long> {
     boolean existsBySourceAndDeviceIdAndCreatedAtAfter(AlarmEventSource source, Long deviceId, Instant after);
 
     /**
+     * MR-4 review C3: the semantic dedup must only count rows that were
+     * actually delivered (PUBLISHED) or deliberately folded (AGGREGATED) — a
+     * PENDING row means the MQ send failed, and treating it as "already
+     * alerted" would swallow every subsequent alarm in the dedup window.
+     */
+    boolean existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+            AlarmEventSource source, Long deviceId, java.util.Collection<AlarmEventStatus> statuses, Instant after);
+
+    /**
+     * MR-4 review C2: the storm-aggregation restart re-seed must not count
+     * the event currently being gated (it was persisted moments ago and
+     * would inflate the window count by one).
+     */
+    long countBySourceAndDeviceIdAndIdNotAndCreatedAtAfter(
+            AlarmEventSource source, Long deviceId, Long idNot, Instant after);
+
+    /**
      * Semantic dedup for the project-wide silence alarm (plan Task 11):
      * project-level events carry a NULL device_id, so the device-keyed query
      * above cannot see them — this project-keyed variant is their dedup
      * anchor. Also served by idx_alarm_events_source_device (source prefix).
      */
-    boolean existsBySourceAndProjectAndCreatedAtAfter(AlarmEventSource source, DeviceProject project, Instant after);
+    boolean existsBySourceAndProjectAndDeviceIdIsNullAndStatusInAndCreatedAtAfter(
+            AlarmEventSource source, DeviceProject project,
+            java.util.Collection<AlarmEventStatus> statuses, Instant after);
+
+    /**
+     * MR-4 review C3: retry sweep finder — oldest PENDING rows first.
+     */
+    java.util.List<AlarmEvent> findTop20ByStatusOrderByCreatedAtAsc(AlarmEventStatus status);
+
+    /** C3 gauge: durable PENDING backlog size. */
+    long countByStatus(AlarmEventStatus status);
 
     /**
      * Resolution sweep (plan Task 11 ruling: "按最后一个 SILENT 之后无

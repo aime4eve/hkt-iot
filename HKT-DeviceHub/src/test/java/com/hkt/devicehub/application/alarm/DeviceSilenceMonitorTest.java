@@ -2,6 +2,7 @@ package com.hkt.devicehub.application.alarm;
 
 import com.hkt.devicehub.domain.alarm.AlarmEvent;
 import com.hkt.devicehub.domain.alarm.AlarmEventSource;
+import com.hkt.devicehub.domain.alarm.AlarmEventStatus;
 import com.hkt.devicehub.domain.model.DeviceProject;
 import com.hkt.devicehub.domain.model.RegisteredDevice;
 import com.hkt.devicehub.domain.model.RegistrationStatus;
@@ -25,11 +26,13 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -76,10 +79,12 @@ class DeviceSilenceMonitorTest {
         monitor = new DeviceSilenceMonitor(deviceRepository, alarmEventRepository,
                 publisher, properties, clock, meterRegistry);
         when(deviceRepository.findByStatus(RegistrationStatus.ACTIVE)).thenReturn(List.of());
-        when(alarmEventRepository.existsBySourceAndDeviceIdAndCreatedAtAfter(
-                any(AlarmEventSource.class), any(), any(Instant.class))).thenReturn(false);
-        when(alarmEventRepository.existsBySourceAndProjectAndCreatedAtAfter(
-                any(AlarmEventSource.class), any(), any(Instant.class))).thenReturn(false);
+        when(alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(),
+                anyCollection(), any(Instant.class))).thenReturn(false);
+        when(alarmEventRepository.existsBySourceAndProjectAndDeviceIdIsNullAndStatusInAndCreatedAtAfter(
+                any(AlarmEventSource.class), any(),
+                anyCollection(), any(Instant.class))).thenReturn(false);
         when(alarmEventRepository.findTopBySourceAndDeviceIdOrderByCreatedAtDescIdDesc(
                 any(AlarmEventSource.class), any())).thenReturn(Optional.empty());
     }
@@ -223,8 +228,8 @@ class DeviceSilenceMonitorTest {
         monitor.scan();
 
         ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
-        verify(alarmEventRepository).existsBySourceAndDeviceIdAndCreatedAtAfter(
-                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), cutoff.capture());
+        verify(alarmEventRepository).existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), cutoff.capture());
         assertEquals(T0.minus(FLOOR), cutoff.getValue());
     }
 
@@ -271,8 +276,8 @@ class DeviceSilenceMonitorTest {
     @Test
     void dedupedDeviceIsSkippedButStillCounted() {
         givenActive(device(1, DeviceProject.LIVESTOCK, T0.minus(FLOOR).minusSeconds(1)));
-        when(alarmEventRepository.existsBySourceAndDeviceIdAndCreatedAtAfter(
-                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), any(Instant.class))).thenReturn(true);
+        when(alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), any(Instant.class))).thenReturn(true);
 
         monitor.scan();
 
@@ -321,8 +326,8 @@ class DeviceSilenceMonitorTest {
         RegisteredDevice a = device(1, DeviceProject.LIVESTOCK, T0.minus(Duration.ofHours(9)));
         RegisteredDevice b = device(2, DeviceProject.LIVESTOCK, T0.minus(Duration.ofHours(7)));
         givenActive(a, b);
-        when(alarmEventRepository.existsBySourceAndProjectAndCreatedAtAfter(
-                eq(AlarmEventSource.DEVICE_SILENT), eq(DeviceProject.LIVESTOCK), any(Instant.class)))
+        when(alarmEventRepository.existsBySourceAndProjectAndDeviceIdIsNullAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(DeviceProject.LIVESTOCK), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), any(Instant.class)))
                 .thenReturn(true);
 
         monitor.scan();
@@ -472,8 +477,8 @@ class DeviceSilenceMonitorTest {
     @Test
     void integrationAlarmIsDedupedWithinTheWindow() {
         givenActive(device(1, DeviceProject.LIVESTOCK, T0.minusSeconds(60), 60, 12));
-        when(alarmEventRepository.existsBySourceAndDeviceIdAndCreatedAtAfter(
-                eq(AlarmEventSource.INTEGRATION), eq(1L), any(Instant.class))).thenReturn(true);
+        when(alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.INTEGRATION), eq(1L), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), any(Instant.class))).thenReturn(true);
 
         monitor.scan();
 
@@ -519,8 +524,8 @@ class DeviceSilenceMonitorTest {
         RegisteredDevice healthy = device(2, DeviceProject.LIVESTOCK, T0.minus(FLOOR).minusSeconds(2));
         RegisteredDevice fresh = device(3, DeviceProject.LIVESTOCK, T0.minusSeconds(60));
         givenActive(broken, healthy, fresh);
-        when(alarmEventRepository.existsBySourceAndDeviceIdAndCreatedAtAfter(
-                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), any(Instant.class)))
+        when(alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), any(Instant.class)))
                 .thenThrow(new IllegalStateException("idx gone"));
 
         assertDoesNotThrow(() -> monitor.scan());
@@ -539,8 +544,8 @@ class DeviceSilenceMonitorTest {
         RegisteredDevice brokenB = device(3, DeviceProject.PARKING, T0.minus(FLOOR).minusSeconds(2));
         RegisteredDevice healthy = device(2, DeviceProject.LIVESTOCK, T0.minus(FLOOR).minusSeconds(3));
         givenActive(brokenA, brokenB, healthy);
-        when(alarmEventRepository.existsBySourceAndProjectAndCreatedAtAfter(
-                eq(AlarmEventSource.DEVICE_SILENT), eq(DeviceProject.PARKING), any(Instant.class)))
+        when(alarmEventRepository.existsBySourceAndProjectAndDeviceIdIsNullAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(DeviceProject.PARKING), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), any(Instant.class)))
                 .thenThrow(new IllegalStateException("idx gone"));
 
         assertDoesNotThrow(() -> monitor.scan());
@@ -563,6 +568,36 @@ class DeviceSilenceMonitorTest {
         verify(publisher).onDeviceSilent(any(), any(), any());
     }
 
+    /**
+     * MR-4 review C1: "先个体 WARN、后全网超窗" — the project CRITICAL must
+     * still fire in round 2 even though an individual WARN row exists from
+     * round 1 (the project dedup filters device_id IS NULL + delivered
+     * statuses, so a device-keyed row cannot suppress it).
+     */
+    @Test
+    void individualWarnThenProjectWideStillFiresCritical() {
+        RegisteredDevice a = device(1, DeviceProject.LIVESTOCK, T0.minus(Duration.ofHours(13)));
+        RegisteredDevice b = device(2, DeviceProject.LIVESTOCK, T0.minus(Duration.ofMinutes(1)));
+
+        // round 1: only A is silent → individual WARN; project not all-silent
+        givenActive(a, b);
+        monitor.scan();
+        verify(publisher, times(1)).onDeviceSilent(eq(a), any(Duration.class), any(Duration.class));
+        verify(publisher, never()).onProjectSilent(any(), anyInt(), anyInt(), any(Duration.class));
+
+        // round 2: B goes silent too → project-wide CRITICAL (the round-1
+        // individual row must NOT suppress it); A's repeat is deduped.
+        b.setLastEventAt(T0.minus(Duration.ofHours(13)));
+        when(alarmEventRepository.existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(1L),
+                eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)),
+                any(Instant.class))).thenReturn(true);
+        monitor.scan();
+        verify(publisher, times(1)).onProjectSilent(eq(DeviceProject.LIVESTOCK),
+                eq(2), eq(2), any(Duration.class));
+        verify(publisher, times(1)).onDeviceSilent(any(), any(), any()); // A deduped, B suppressed
+    }
+
     /** Config knob wiring: raising the floor raises both the window and the dedup cutoff. */
     @Test
     void floorConfigKnobShiftsTheWindow() {
@@ -576,8 +611,8 @@ class DeviceSilenceMonitorTest {
         verify(publisher).onDeviceSilent(any(), any(), threshold.capture());
         assertEquals(Duration.ofHours(12), threshold.getValue());
         ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
-        verify(alarmEventRepository).existsBySourceAndDeviceIdAndCreatedAtAfter(
-                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), cutoff.capture());
+        verify(alarmEventRepository).existsBySourceAndDeviceIdAndStatusInAndCreatedAtAfter(
+                eq(AlarmEventSource.DEVICE_SILENT), eq(1L), eq(List.of(AlarmEventStatus.PUBLISHED, AlarmEventStatus.AGGREGATED)), cutoff.capture());
         assertEquals(T0.minus(Duration.ofHours(12)), cutoff.getValue());
     }
 }
