@@ -692,9 +692,12 @@ class CommandServiceTest {
         assertEquals(100, capped.getPageSize());
         assertEquals(35, capped.getOffset());
         assertEquals(20, degenerate.getPageSize());
-        // Newest first, always — on the native path the ordering lives in the
-        // SQL itself (the pageable is deliberately unsorted, see D3).
-        assertEquals(org.springframework.data.domain.Sort.unsorted(), defaulted.getSort());
+        // Newest first, always — the per-device list() path is JPQL, so the
+        // pageable carries the stable sort (D1 tiebreaker included).
+        assertEquals(org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")
+                .and(org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "id")), defaulted.getSort());
     }
 
     @Test
