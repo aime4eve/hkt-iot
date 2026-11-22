@@ -115,7 +115,7 @@ PENDING ──TB DELIVERED──▶ SENT ──ACK帧时间窗内──▶ ACKED
 ```
 - 终态不复活；重试 = 新建命令（审计链完整）。
 - 状态映射：PENDING ⊇ TB `QUEUED`；SENT = TB `DELIVERED`（persistent 专有，=模块已收到）；TB `SENT`（gateway 已发未确认）归入 PENDING 观察态不单独建态。**UNACKED 不是失败**（v2 修正，评审⑧）：固件 ACK 只代表"帧已收"，校验失败静默丢弃（F2）也会表现为 UNACKED，业务侧应以 0x39 回读为准（§5.4）。
-- ACK 确认窗口 = `sent_at + 2×max(expected_report_interval_seconds, 1800s)`，可配置。
+- ACK 确认窗口 = `sent_at + 2×max(命令前设备期望间隔, 本次 payload 设定间隔, 1800s)`，可配置。（v2.1 评审修订：基值取**新旧间隔较大者**——投递时延由设备当前（旧）上报节奏决定，仅用新值会在“改密间隔”场景提前误判 UNACKED；下限维持 60min 实际地板）
 - 取消竞态裁判（v2 新增）：cancel 的权威判定 = TB `DELETE /api/v2/rpc/persistent/{rpcId}` 的原子结果——删除成功→CANCELLED；TB 报已投递/不可删→COMMAND_ALREADY_DELIVERED。DeviceHub 不自行判断时序。
 
 ### 5.2 DDL（`V7__device_commands.sql`，v2 修正：V1~V6 已占用）
@@ -210,7 +210,7 @@ ALTER TABLE registered_devices ADD COLUMN expected_report_interval_seconds INT;
 | command | 帧结构 | DeviceHub 侧前置校验（早于固件的 1~1440 丢弃保护） |
 | --- | --- | --- |
 | `setTimeSync` | `68 6B 74 01 <seq> 80 YY MM DD HH MM SS`（**12B**，v2 修正；**MM=0~11 0-based**，v2 修正） | 时间由服务器生成（UTC+8 墙钟，与固件 `systime` 语义一致），不接受业务传值；副作用：触发立即 GPS 定位+上报 |
-| `setReportConfig` | `68 6B 74 01 <seq> 39 <runMode> <i1:u16> <s1h> <s1m> <e1h> <e1m> <i2:u16> <s2h> <s2m> <e2h> <e2m> <idle:u16>`（21B） | runMode∈{0,1}；间隔统一 **10~1440**（平台保守口径，固件为 1~1440——<10min 严重折损电池寿命承诺，平台不提供入口）；runMode=1 时 HH<24、MM<60，**start≠end**（固件 start==end 语义=永不回落 idle 的永久切换，平台拒绝），两时段跨午夜展开后不得重叠；**runMode=0 时平台将双时段 16 字节全部置零**（固件对 runMode=0 只校验 idle、其余原样入 FLASH——防占位值在切回 runMode=1 时复活，固件 F4） |
+| `setReportConfig` | `68 6B 74 01 <seq> 39 <runMode> <i1:u16> <s1h> <s1m> <e1h> <e1m> <i2:u16> <s2h> <s2m> <e2h> <e2m> <idle:u16>`（21B） | runMode∈{0,1}；间隔统一 **10~1440**（平台保守口径，固件为 1~1440——<10min 严重折损电池寿命承诺，平台不提供入口）；runMode=1 时 HH<24、MM<60，**start≠end**（固件 start==end 语义=永不回落 idle 的永久切换，平台拒绝），两时段跨午夜展开后不得重叠；**runMode=0 时平台将双时段槽 12 字节（i1/s1/e1/i2/s2/e2）置零，type/runMode/idle 保留真实值**（v2.1 评审修订：固件对 runMode=0 仍校验 idle∈[1,1440]，idle 置零必触发 `__config_fail` 静默丢弃；置零槽位防占位值在切回 runMode=1 时复活，固件 F4） |
 
 双时段（runMode=1）为一期范围（D3=B 裁决）；其设备端生效性为条件性结论，以 M0 双时段判决实验终裁（§3 步骤 6）——**UI 侧无论终裁结果先全量实现**（分支B 成立时 livestock 展示口径降级为"已写入，设备端按固件优化进度生效"，不撤功能）。
 
@@ -227,7 +227,7 @@ ALTER TABLE registered_devices ADD COLUMN expected_report_interval_seconds INT;
 **模块**：
 7. §4 端点行为与契约一致（含 X-Project 守卫 404、supersede、排队无 409、终态 cancel 409、错误载体含 code）；
 8. 状态机全路径单测覆盖（含 UNACKED 窗口、EXPIRED、SUPERSEDED、cancel 竞态以 TB DELETE 结果为准）；
-9. `V7__device_commands.sql` 经 Testcontainers 全新库跑通（含 expected_report_interval_seconds 列与 CHECK 约束）；
+9. `V7__device_commands.sql` 经 dev compose 全新库冒烟跑通（Flyway V1→V7 全序列应用成功；v2.1 评审修订：仓内无 Testcontainers 依赖，验收口径以 plan P-2 为准——单测 mock + dev 冒烟）；
 10. 编码器对 §8 两命令的组包有字节级断言单测（含 12B/0-based 月/runMode=0 置零三处 v2 修正点）；
 11. Reaper 状态同步与窗口判定单测（含 TB API 故障时的降级：不同步不误判）；
 12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿。
