@@ -24,8 +24,10 @@ package com.hkt.devicehub.application.command;
  *       schema ({@code setReportConfig} validation, non-empty
  *       {@code setTimeSync} payload, runMode=0 carrying slots), or
  *       {@code ttlSeconds} is out of range (1..604800).</li>
- *   <li>{@link Code#COMMAND_ALREADY_DELIVERED} (409) — cancel raced a
- *       delivery: TB reports the persistent RPC as delivered/irreversible.</li>
+ *   <li>{@link Code#COMMAND_ALREADY_DELIVERED} (409) — cancel targeted a
+ *       SENT row (local verdict, no TB call — the frame is already out and
+ *       cannot be un-sent), or a PENDING row whose TB DELETE defensively
+ *       reports the persistent RPC as delivered/irreversible.</li>
  *   <li>{@link Code#COMMAND_TERMINAL} (409) — cancel targeted a command
  *       already in a terminal state; terminal states never revive.</li>
  *   <li>{@link Code#MISSING_PROJECT_HEADER} (400) — the {@code X-Project}

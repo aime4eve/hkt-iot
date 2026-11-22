@@ -3,7 +3,7 @@
 > **定位**：工单②（livestock server `DeviceHubClient` 扩展与业务编排，issue #22）调用 DeviceHub 下行命令 REST 的**单一入口文档**——错误码、payload schema、取消/排队语义、状态机可见口径全部以本文为准。
 > 上游正本：`spec.md` §4（REST 契约）/ §5.1（状态机与取消竞态裁判）/ §5.4（职责边界）/ §7.2（提交与取消）；本文不与 spec 冲突，仅补齐消费侧需要的信息与两处增补规则（见 §4.1、§5.3，均标注）。
 > 基线：plan Task 4（2026-11-22）。DeviceHub 侧实现：`application/command/CommandService`。
-> ⚠ 错误载体 `{"code","message"}` 由 GlobalExceptionHandler 映射（plan Task 5）；Task 5 落地前，错误响应仍可能是旧载体 `{status,error,message}`——工单②接入时以 Task 5 完成为前提。
+> ⚠ 错误载体已定形（plan Task 5，2026-11-22）：`CommandException` 映射为四字段 `{status,error,message,code}`（§3）；**查询参数类 400**（`status=` 未知值 / `limit`、`offset` 非数字）走既有旧三字段载体 `{status,error,message}`，无 `code`（见 §8）。
 
 ---
 
@@ -41,7 +41,7 @@
 
 ## 3. 八错误码表（对②的正本）
 
-统一载体：`{"code":"<MACHINE_CODE>","message":"<english>"}`（DeviceHub 一期无 i18n，message 英文）。
+统一载体（plan Task 5 定形，保留既有 `{status,error,message}` 三字段并增列 `code`）：`{"status":<http>,"error":"<Reason Phrase>","message":"<english>","code":"<MACHINE_CODE>"}`（DeviceHub 一期无 i18n，message 英文；由 `GlobalExceptionHandler` 的 `@ExceptionHandler(CommandException)` 映射）。
 
 | code | HTTP | 触发点 | ②侧处置建议 |
 |---|---|---|---|
@@ -163,7 +163,8 @@ Class A 排队是常态：同设备可并发提交多条命令，按设备 FIFO 
 
 ## 8. 查询与分页
 
-- 列表：`limit` 缺省 20；**`<1` 视为缺省 20**、`>100` 按 100 封顶处理（可预期收敛，不报错）；`offset` 为行偏移（不必是 limit 的倍数）；固定 `created_at` 倒序；`status` 可选多值过滤（逗号分隔，Task 5 REST 层落地）。
+- 列表：`limit` 缺省 20；**`<1` 视为缺省 20**、`>100` 按 100 封顶处理（可预期收敛，不报错）；`offset` 为行偏移（不必是 limit 的倍数）；固定 `created_at` 倒序；`status` 可选多值过滤（逗号分隔，已落地）。
+- **`status=` 解析口径（Task 5 落地）**：逗号分隔多值（如 `status=PENDING,SENT`），精确匹配大小写敏感；未知枚举值 → `400`（`IllegalArgumentException` 走既有 handler）；`limit`/`offset` 非数字 → 同口径 `400`。**查询参数类错误载体无 `code`**（不经 `CommandException` 映射，维持旧三字段 `{status,error,message}`）。
 - 响应 `total` 为过滤后总数；分页遍历用 `offset += limit`。
 - 详情含 `payload` 回显（§4.1 规范化口径）与 `tbRpcId`、`correlationId`、`failureReason`、`supersededBy`、`expectedIntervalAtCreation`、各时间戳（实体字段驼峰映射，Task 5 定形）。
 
