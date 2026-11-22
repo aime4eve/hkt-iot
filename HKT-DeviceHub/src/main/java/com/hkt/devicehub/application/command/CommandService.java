@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -361,6 +362,42 @@ public class CommandService {
         return statuses == null || statuses.isEmpty()
                 ? commandRepository.findByDeviceIdOrderByCreatedAtDesc(deviceId, pageable)
                 : commandRepository.findByDeviceIdAndStatusInOrderByCreatedAtDesc(deviceId, statuses, pageable);
+    }
+
+    /**
+     * Global command list across every device of the {@code X-Project}
+     * project, newest first (plan Task 9, 2026-11-22 option-A ruling:
+     * ops/console read-only endpoint {@code GET /api/v1/commands}). The
+     * project guard is the shared {@link #requireProject} — a missing header
+     * answers 400 MISSING_PROJECT_HEADER, an unknown project value the same
+     * uniform 404 as every other command endpoint (never leak which projects
+     * exist).
+     *
+     * <p>{@code deviceId} is a pure LIST-TYPE FILTER, deliberately NOT a
+     * guard: no device lookup happens, so an unknown or cross-project device
+     * id yields an empty page instead of a 404 (no cross-project existence
+     * leak — the project scope is enforced inside the repository join).
+     * {@code command} is already resolved to a wire name or {@code null} by
+     * the REST layer (an invalid value is a query-parameter 400 on the
+     * legacy carrier, never a 422). {@code statuses} null/empty = no status
+     * filter; {@code from}/{@code to} bound the {@code createdAt} window
+     * inclusively on both ends; pagination identical to {@link #list}
+     * (limit defaults 20 / caps 100, {@code offset} raw rows, see
+     * {@link OffsetPageRequest}).</p>
+     */
+    @Transactional(readOnly = true)
+    public Page<DeviceCommand> listAll(String projectHeader, Long deviceId, String command,
+                                       Collection<DeviceCommandStatus> statuses,
+                                       Instant from, Instant to,
+                                       Integer limit, Integer offset) {
+        DeviceProject project = requireProject(projectHeader);
+        int pageSize = normalizeLimit(limit);
+        long rowOffset = offset == null || offset < 0 ? 0 : offset;
+        Pageable pageable = new OffsetPageRequest(pageSize, rowOffset,
+                Sort.by(Sort.Direction.DESC, "createdAt"));
+        return statuses == null || statuses.isEmpty()
+                ? commandRepository.searchAll(project, deviceId, command, from, to, pageable)
+                : commandRepository.searchAllWithStatuses(project, deviceId, command, from, to, statuses, pageable);
     }
 
     /**

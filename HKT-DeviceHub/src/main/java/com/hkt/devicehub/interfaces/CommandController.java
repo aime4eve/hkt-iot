@@ -3,6 +3,7 @@ package com.hkt.devicehub.interfaces;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hkt.devicehub.application.command.CommandService;
+import com.hkt.devicehub.application.command.CommandType;
 import com.hkt.devicehub.domain.model.DeviceCommand;
 import com.hkt.devicehub.domain.model.DeviceCommandStatus;
 import com.hkt.devicehub.interfaces.dto.CancelResponse;
@@ -23,17 +24,23 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 /**
  * Downlink command REST surface (spec §4, contract §1): create (202), device
- * command history (200), single command detail (200) and cancel (200). All
- * error mapping goes through {@link GlobalExceptionHandler} — every service
- * rejection is a {@code CommandException} carrying one of the eight contract
- * codes; query-parameter parsing errors (unknown {@code status=} value,
- * non-numeric {@code limit}/{@code offset}) surface as
+ * command history (200), single command detail (200), cancel (200) — plus
+ * the global supervision list {@code GET /api/v1/commands} (plan Task 9
+ * option-A ruling: console/ops read-only, not part of the frozen ticket-2
+ * contract). All error mapping goes through {@link GlobalExceptionHandler} —
+ * every service rejection is a {@code CommandException} carrying one of the
+ * eight contract codes; query-parameter parsing errors (unknown
+ * {@code status=}/{@code command=} value, non-numeric
+ * {@code deviceId}/{@code limit}/{@code offset}, non-ISO-8601
+ * {@code from}/{@code to}) surface as
  * {@link IllegalArgumentException} on the pre-existing 400 carrier (no
  * {@code code} field, see contract §8).
  *
@@ -76,6 +83,41 @@ public class CommandController {
             @RequestParam(required = false) String offset) {
         Page<DeviceCommand> page = commandService.list(deviceId, projectHeader,
                 parseStatusFilter(status), parseIntParam(limit, "limit"), parseIntParam(offset, "offset"));
+        return new ListResponse<>(
+                page.getContent().stream().map(this::toListItem).toList(),
+                page.getTotalElements());
+    }
+
+    /**
+     * Global command list across the {@code X-Project} project's devices
+     * (plan Task 9, 2026-11-22 option-A ruling): console/ops supervision
+     * endpoint — NOT part of the frozen ticket-2 contract. Same response
+     * projection as the per-device list; every query parameter is optional
+     * and the X-Project scope is enforced by the repository join, so a
+     * {@code deviceId} from another project answers an empty list (never a
+     * 404, no existence leak). Malformed query parameters (unknown
+     * {@code status}/{@code command} value, non-numeric
+     * {@code deviceId}/{@code limit}/{@code offset}, non-ISO-8601
+     * {@code from}/{@code to}) surface as
+     * {@link IllegalArgumentException} on the pre-existing 400 carrier
+     * (no {@code code} field, contract §8).
+     */
+    @GetMapping("/api/v1/commands")
+    @Operation(summary = "Global command list across the X-Project's devices (console/ops only; "
+            + "filters: deviceId, status multi-value, command, created-from/to ISO-8601 inclusive window)")
+    public ListResponse<CommandListItemResponse> listAll(
+            @RequestHeader(value = "X-Project", required = false) String projectHeader,
+            @RequestParam(required = false) String deviceId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String command,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String limit,
+            @RequestParam(required = false) String offset) {
+        Page<DeviceCommand> page = commandService.listAll(projectHeader,
+                parseLongParam(deviceId, "deviceId"), parseCommandFilter(command),
+                parseStatusFilter(status), parseInstantParam(from, "from"), parseInstantParam(to, "to"),
+                parseIntParam(limit, "limit"), parseIntParam(offset, "offset"));
         return new ListResponse<>(
                 page.getContent().stream().map(this::toListItem).toList(),
                 page.getTotalElements());
@@ -174,6 +216,50 @@ public class CommandController {
             return Integer.valueOf(value);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(name + " must be an integer: '" + value + "'");
+        }
+    }
+
+    /** {@code deviceId} filter on the global list — BIGINT, same 400 carrier as limit/offset. */
+    private static Long parseLongParam(String raw, String name) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String value = raw.trim();
+        try {
+            return Long.valueOf(value);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(name + " must be an integer: '" + value + "'");
+        }
+    }
+
+    /**
+     * {@code command=} filter on the global list (plan Task 9): one of the
+     * two phase-1 wire names or absent. An unknown value is a client error
+     * on the same 400 legacy carrier as an unknown {@code status=} value —
+     * deliberately NOT the 422 COMMAND_NOT_SUPPORTED of the create endpoint
+     * (that code is reserved for whitelist violations against a real device).
+     */
+    private static String parseCommandFilter(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return CommandType.fromWireName(raw.trim()).wireName();
+    }
+
+    /**
+     * {@code from}/{@code to} of the global list window: ISO-8601 instants
+     * bounding {@code createdAt} inclusively on both ends (spec §4 v3.4 row).
+     * Unparseable values are a client error on the same 400 legacy carrier.
+     */
+    private static Instant parseInstantParam(String raw, String name) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String value = raw.trim();
+        try {
+            return Instant.parse(value);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(name + " must be an ISO-8601 instant (e.g. 2026-11-22T00:00:00Z): '" + value + "'");
         }
     }
 }

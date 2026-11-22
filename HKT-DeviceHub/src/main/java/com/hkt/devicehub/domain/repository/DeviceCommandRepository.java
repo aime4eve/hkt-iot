@@ -2,6 +2,7 @@ package com.hkt.devicehub.domain.repository;
 
 import com.hkt.devicehub.domain.model.DeviceCommand;
 import com.hkt.devicehub.domain.model.DeviceCommandStatus;
+import com.hkt.devicehub.domain.model.DeviceProject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -41,6 +42,65 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
     List<DeviceCommand> findByDeviceIdAndCommandAndStatusIn(Long deviceId,
                                                             String command,
                                                             Collection<DeviceCommandStatus> statuses);
+
+    /**
+     * Global command list across every device of one project (plan Task 9,
+     * 2026-11-22 option-A ruling: ops/console read-only endpoint
+     * {@code GET /api/v1/commands}). The scope is the {@code X-Project}
+     * project itself — DeviceCommand carries no association to
+     * RegisteredDevice (repo-wide plain-id style), so the project filter is a
+     * comma cross-join resolved in the WHERE clause (identical SQL plan to an
+     * INNER JOIN ON, valid on every Hibernate version this repo could run).
+     *
+     * <p>Optional filters use the {@code (:x IS NULL OR …)} shape already
+     * proven by {@code RegisteredDeviceRepository.search} on this exact
+     * stack. Parameter names deliberately avoid JPQL reserved words
+     * ({@code createdFrom/createdTo}, never {@code from/to}) — a reserved-word
+     * parameter name parses but silently binds wrong (livestock lesson #8).
+     * A {@code deviceId} belonging to another project simply matches no row
+     * (empty page) — a list-type filter must not 404 and must not leak
+     * cross-project existence. Sort rides on the {@link Pageable}
+     * (createdAt DESC, {@code OffsetPageRequest}).</p>
+     */
+    @Query("""
+            SELECT c FROM DeviceCommand c, RegisteredDevice d
+            WHERE c.deviceId = d.id AND d.project = :project
+              AND (:deviceId IS NULL OR c.deviceId = :deviceId)
+              AND (:command IS NULL OR c.command = :command)
+              AND (:createdFrom IS NULL OR c.createdAt >= :createdFrom)
+              AND (:createdTo IS NULL OR c.createdAt <= :createdTo)
+            """)
+    Page<DeviceCommand> searchAll(@Param("project") DeviceProject project,
+                                  @Param("deviceId") Long deviceId,
+                                  @Param("command") String command,
+                                  @Param("createdFrom") Instant createdFrom,
+                                  @Param("createdTo") Instant createdTo,
+                                  Pageable pageable);
+
+    /**
+     * Status-filtered variant of {@link #searchAll}. The status collection
+     * cannot use the {@code (:x IS NULL OR …)} shape (an IN predicate has no
+     * null binding and an empty collection renders invalid SQL
+     * {@code in ()}), so — exactly like the paired per-device finders above —
+     * the service picks this method only when the filter is non-empty, and
+     * the collection is guaranteed non-empty here.
+     */
+    @Query("""
+            SELECT c FROM DeviceCommand c, RegisteredDevice d
+            WHERE c.deviceId = d.id AND d.project = :project
+              AND (:deviceId IS NULL OR c.deviceId = :deviceId)
+              AND (:command IS NULL OR c.command = :command)
+              AND (:createdFrom IS NULL OR c.createdAt >= :createdFrom)
+              AND (:createdTo IS NULL OR c.createdAt <= :createdTo)
+              AND c.status IN :statuses
+            """)
+    Page<DeviceCommand> searchAllWithStatuses(@Param("project") DeviceProject project,
+                                              @Param("deviceId") Long deviceId,
+                                              @Param("command") String command,
+                                              @Param("createdFrom") Instant createdFrom,
+                                              @Param("createdTo") Instant createdTo,
+                                              @Param("statuses") Collection<DeviceCommandStatus> statuses,
+                                              Pageable pageable);
 
     /** Lookup by ThingsBoard persistent RPC id (uses idx_device_commands_tbrpc). */
     Optional<DeviceCommand> findByTbRpcId(UUID tbRpcId);

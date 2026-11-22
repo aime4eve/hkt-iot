@@ -45,7 +45,10 @@ import static org.mockito.Mockito.when;
  * don't-block rulings), the durable-before-enqueue persistence details
  * (interval snapshot, audit seq), the enqueue-failure FAILED+503 ruling, the
  * cancel verdict matrix and the pagination normalization (default 20, cap
- * 100, raw offset).
+ * 100, raw offset) — for the per-device list and, since plan Task 9
+ * (2026-11-22 option-A ruling), the global {@code listAll} supervision list
+ * (guard verdicts, deviceId-as-pure-filter, status-finder routing,
+ * pagination semantics).
  */
 class CommandServiceTest {
 
@@ -720,5 +723,118 @@ class CommandServiceTest {
 
         assertEquals(Code.DEVICE_NOT_FOUND, e.getCode());
         verify(commandRepository, never()).findByDeviceIdOrderByCreatedAtDesc(anyLong(), any());
+    }
+
+    // ------------------------------------------- global list (Task 9, option A 2026-11-22)
+
+    @Test
+    void listAllRequiresProjectHeaderWith400BeforeAnyQuery() {
+        CommandException e = assertThrows(CommandException.class,
+                () -> service.listAll(null, null, null, Set.of(), null, null, null, null));
+
+        assertEquals(Code.MISSING_PROJECT_HEADER, e.getCode());
+        assertEquals(400, e.getHttpStatus());
+        verify(commandRepository, never()).searchAll(any(), any(), any(), any(), any(), any());
+        verify(commandRepository, never()).searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listAllUnknownProjectValueAnswersTheUniform404() {
+        CommandException e = assertThrows(CommandException.class,
+                () -> service.listAll("UNKNOWN", null, null, Set.of(), null, null, null, null));
+
+        assertEquals(Code.DEVICE_NOT_FOUND, e.getCode());
+        assertEquals(404, e.getHttpStatus());
+        verify(commandRepository, never()).searchAll(any(), any(), any(), any(), any(), any());
+        verify(commandRepository, never()).searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listAllTreatsDeviceIdAsPureFilterWithoutDeviceLookup() {
+        when(commandRepository.searchAll(any(), any(), any(), any(), any(), any())).thenReturn(Page.empty());
+
+        service.listAll("LIVESTOCK", 42L, "setTimeSync", null,
+                Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-02T00:00:00Z"), null, null);
+
+        // List-type filter semantics: no device existence check — a cross-
+        // project or unknown deviceId is answered by the repository join as
+        // an empty page, never a 404 and never an existence leak.
+        verify(deviceRepository, never()).findById(anyLong());
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(commandRepository).searchAll(
+                org.mockito.ArgumentMatchers.eq(DeviceProject.LIVESTOCK),
+                org.mockito.ArgumentMatchers.eq(42L),
+                org.mockito.ArgumentMatchers.eq("setTimeSync"),
+                org.mockito.ArgumentMatchers.eq(Instant.parse("2026-01-01T00:00:00Z")),
+                org.mockito.ArgumentMatchers.eq(Instant.parse("2026-01-02T00:00:00Z")),
+                pageable.capture());
+        assertEquals(20, pageable.getValue().getPageSize());
+        assertEquals(0, pageable.getValue().getOffset());
+        assertEquals(org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"), pageable.getValue().getSort());
+        verify(commandRepository, never()).searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listAllStatusFilterRoutesToTheStatusFinder() {
+        when(commandRepository.searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Page.empty());
+
+        service.listAll("LIVESTOCK", null, null,
+                List.of(DeviceCommandStatus.FAILED, DeviceCommandStatus.EXPIRED), null, null, 100, 0);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(commandRepository).searchAllWithStatuses(
+                org.mockito.ArgumentMatchers.eq(DeviceProject.LIVESTOCK),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(List.of(DeviceCommandStatus.FAILED, DeviceCommandStatus.EXPIRED)),
+                pageable.capture());
+        assertEquals(100, pageable.getValue().getPageSize());
+        assertEquals(0, pageable.getValue().getOffset());
+        verify(commandRepository, never()).searchAll(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listAllEmptyStatusCollectionIsNoStatusFilter() {
+        when(commandRepository.searchAll(any(), any(), any(), any(), any(), any())).thenReturn(Page.empty());
+
+        service.listAll("LIVESTOCK", null, null, Set.of(), null, null, null, null);
+
+        verify(commandRepository).searchAll(
+                org.mockito.ArgumentMatchers.eq(DeviceProject.LIVESTOCK),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                any(Pageable.class));
+        verify(commandRepository, never()).searchAllWithStatuses(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listAllPaginationMatchesListSemantics() {
+        when(commandRepository.searchAll(any(), any(), any(), any(), any(), any())).thenReturn(Page.empty());
+
+        service.listAll("LIVESTOCK", null, null, null, null, null, null, null);
+        service.listAll("LIVESTOCK", null, null, null, null, null, 500, 35);
+        service.listAll("LIVESTOCK", null, null, null, null, null, 0, null);
+
+        ArgumentCaptor<Pageable> pageables = ArgumentCaptor.forClass(Pageable.class);
+        verify(commandRepository, org.mockito.Mockito.times(3))
+                .searchAll(any(), any(), any(), any(), any(), pageables.capture());
+        Pageable defaulted = pageables.getAllValues().get(0);
+        Pageable capped = pageables.getAllValues().get(1);
+        Pageable degenerate = pageables.getAllValues().get(2);
+
+        assertEquals(20, defaulted.getPageSize());
+        assertEquals(0, defaulted.getOffset());
+        assertEquals(100, capped.getPageSize());
+        assertEquals(35, capped.getOffset());
+        assertEquals(20, degenerate.getPageSize());
+        // Newest first, always.
+        assertEquals(org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"), defaulted.getSort());
     }
 }
