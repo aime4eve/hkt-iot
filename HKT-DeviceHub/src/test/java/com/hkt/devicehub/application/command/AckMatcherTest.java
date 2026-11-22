@@ -8,6 +8,7 @@ import com.hkt.devicehub.domain.model.RegisteredDevice;
 import com.hkt.devicehub.domain.repository.DeviceCommandRepository;
 import com.hkt.devicehub.domain.repository.RegisteredDeviceRepository;
 import com.hkt.devicehub.infrastructure.config.CommandProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -62,7 +63,8 @@ class AckMatcherTest {
         deviceRepository = mock(RegisteredDeviceRepository.class);
         properties = new CommandProperties(); // ackMatching disabled by default — tests that match enable it
         matcher = new AckMatcher(commandRepository, deviceRepository, properties,
-                mapper, Clock.fixed(SENT_AT.plusSeconds(3600), ZoneOffset.UTC));
+                mapper, Clock.fixed(SENT_AT.plusSeconds(3600), ZoneOffset.UTC),
+                new CommandMetrics(new SimpleMeterRegistry()));
         properties.getAckMatching().setEnabled(true);
         when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device()));
         when(commandRepository.casTransitionToAcked(anyLong(), eq(SENT), eq(ACKED),

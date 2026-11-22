@@ -2,6 +2,7 @@ package com.hkt.devicehub.application.command;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
+import com.hkt.devicehub.application.alarm.DeviceSilenceMonitor;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.QueueStatus;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.Submission;
 import com.hkt.devicehub.domain.model.DeviceCommand;
@@ -10,6 +11,8 @@ import com.hkt.devicehub.domain.model.RegisteredDevice;
 import com.hkt.devicehub.domain.repository.DeviceCommandRepository;
 import com.hkt.devicehub.domain.repository.RegisteredDeviceRepository;
 import com.hkt.devicehub.infrastructure.config.CommandProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -23,12 +26,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -44,7 +49,9 @@ import static org.mockito.Mockito.when;
  * past), the payload-parse skip (no misjudgment), the zombie sweep (requeue
  * success with frame/params/seq/TTL assertions, one-shot failure→FAILED), the
  * whole-round TB-failure degradation (acceptance §9.11: no sync, no
- * misjudgment), per-row isolation, and the enabled switch (zero scanning).
+ * misjudgment), per-row isolation, the enabled switch (zero scanning), and
+ * the Task 11 mounts (silence sweep at the end of the round, transition
+ * counters, scan timer).
  */
 class CommandReaperTest {
 
@@ -63,6 +70,8 @@ class CommandReaperTest {
     private DownlinkQueuePort queuePort;
     private CommandProperties properties;
     private AlarmEventPublisher alarmEventPublisher;
+    private DeviceSilenceMonitor silenceMonitor;
+    private MeterRegistry meterRegistry;
     private CommandReaper reaper;
     private final ObjectMapper mapper = new ObjectMapper();
     private final DownlinkEncoder encoder = new DownlinkEncoder(Clock.fixed(NOW, ZoneOffset.UTC));
@@ -73,10 +82,13 @@ class CommandReaperTest {
         deviceRepository = mock(RegisteredDeviceRepository.class);
         queuePort = mock(DownlinkQueuePort.class);
         alarmEventPublisher = mock(AlarmEventPublisher.class);
+        silenceMonitor = mock(DeviceSilenceMonitor.class);
+        meterRegistry = new SimpleMeterRegistry();
         properties = new CommandProperties(); // defaults: enabled, floor 1800
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         reaper = new CommandReaper(commandRepository, deviceRepository, queuePort,
-                encoder, mapper, properties, clock, alarmEventPublisher);
+                encoder, mapper, properties, clock, alarmEventPublisher, silenceMonitor,
+                new CommandMetrics(meterRegistry));
         when(commandRepository.save(any(DeviceCommand.class))).thenAnswer(inv -> inv.getArgument(0));
         when(commandRepository.findByStatusIn(anyCollection())).thenReturn(List.of());
         when(commandRepository.findByStatusAndTbRpcIdIsNullAndCreatedAtBefore(any(), any(Instant.class)))
@@ -675,7 +687,9 @@ class CommandReaperTest {
 
         reaper.reap();
 
-        verifyNoInteractions(commandRepository, deviceRepository, queuePort);
+        verifyNoInteractions(commandRepository, deviceRepository, queuePort, silenceMonitor);
+        assertNull(meterRegistry.find("devicehub.reaper.scan").timer(),
+                "no enabled round → the timer is never even registered");
     }
 
     @Test
@@ -746,5 +760,74 @@ class CommandReaperTest {
         assertEquals(DeviceCommandStatus.UNACKED, unacked.getStatus());
         assertEquals(DeviceCommandStatus.SENT, sent.getStatus());
         verifyNoInteractions(alarmEventPublisher);
+    }
+
+    // --------------------------------------- task 11 mounts (silence+metrics)
+
+    /**
+     * Plan Task 11 ruling 1: the silence sweep rides the END of every enabled
+     * round, after the command steps (the sync/zombie work above already ran
+     * — this test pins the call itself; sweep ordering is enforced by the
+     * scanRound body structure).
+     */
+    @Test
+    void everyEnabledRoundEndsWithTheSilenceSweep() {
+        givenInFlight();
+
+        reaper.reap();
+
+        verify(silenceMonitor).scan();
+        assertEquals(1L, meterRegistry.get("devicehub.reaper.scan").timer().count(),
+                "one timer sample per enabled round");
+    }
+
+    /** Red line: a broken silence sweep must not break the command scan. */
+    @Test
+    void silenceSweepFailureDoesNotBreakTheRound() {
+        DeviceCommand row = pendingRow(RPC_A);
+        givenInFlight(row);
+        when(queuePort.getStatus(RPC_A)).thenReturn(QueueStatus.DELIVERED);
+        doThrow(new IllegalStateException("db down")).when(silenceMonitor).scan();
+
+        assertDoesNotThrow(() -> reaper.reap());
+
+        // The command work BEFORE the sweep completed as usual.
+        assertEquals(DeviceCommandStatus.SENT, row.getStatus());
+        verify(silenceMonitor).scan();
+    }
+
+    /** Transition counter wiring: FAILED lands exactly one status-tagged increment. */
+    @Test
+    void failedTransitionIncrementsTheStatusCounter() {
+        DeviceCommand row = pendingRow(RPC_A);
+        givenInFlight(row);
+        when(queuePort.getStatus(RPC_A)).thenReturn(QueueStatus.FAILED);
+
+        reaper.reap();
+
+        assertEquals(1.0, meterRegistry.get("devicehub.commands.transition")
+                .tag("status", "FAILED").counter().count());
+        // Micrometer registers lazily — assert the untouched series via the
+        // creating accessor (0.0), not the strict finder (would throw).
+        assertEquals(0.0, meterRegistry.counter("devicehub.commands.transition",
+                "status", "SENT").count(), "only the transitioned status counts");
+    }
+
+    /** Zombie-requeue keeps PENDING (not a transition) — the counter stays flat. */
+    @Test
+    void zombieRequeueIsNotCountedAsATransition() throws Exception {
+        DeviceCommand zombie = baseRow("setTimeSync", "{}");
+        zombie.setStatus(DeviceCommandStatus.PENDING);
+        zombie.setTbRpcId(null);
+        zombie.setCorrelationId("7");
+        zombie.setCreatedAt(NOW.minusSeconds(121));
+        givenZombies(zombie);
+        when(queuePort.submit(any(Submission.class))).thenReturn(RPC_B);
+
+        reaper.reap();
+
+        assertEquals(RPC_B, zombie.getTbRpcId());
+        assertEquals(0.0, meterRegistry.counter("devicehub.commands.transition",
+                "status", "PENDING").count(), "a requeue keeps PENDING — no transition to count");
     }
 }

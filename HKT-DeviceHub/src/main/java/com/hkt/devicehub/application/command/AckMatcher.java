@@ -98,6 +98,12 @@ public class AckMatcher {
     private final Clock clock;
 
     /**
+     * Transition counters (plan Task 11 metrics): the CAS win below is the
+     * SENT → ACKED transition site — counted after the write landed.
+     */
+    private final CommandMetrics metrics;
+
+    /**
      * Master-switch read for the dispatcher gate: off means this matcher
      * never runs and the telemetry flow pays a single boolean read.
      */
@@ -191,6 +197,7 @@ public class AckMatcher {
                     candidate.getId());
             return;
         }
+        metrics.transition(ACKED);
         log.info("[AckMatcher] command {} (device {}): ACKED at {} (elapsed {}s)",
                 candidate.getId(), deviceId, ackTime, elapsed.getSeconds());
         writeBackExpectedInterval(candidate);

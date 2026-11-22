@@ -10,9 +10,12 @@ import com.hkt.devicehub.domain.model.DeviceCommand;
 import com.hkt.devicehub.domain.model.RegisteredDevice;
 import com.hkt.devicehub.domain.repository.AlarmEventRepository;
 import com.hkt.devicehub.domain.repository.RegisteredDeviceRepository;
+import com.hkt.devicehub.domain.model.DeviceProject;
 import com.hkt.devicehub.infrastructure.config.AlarmProperties;
 import com.hkt.devicehub.infrastructure.mq.NotifyRequestMessage;
 import com.hkt.devicehub.infrastructure.mq.NotifyRequestProducer;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -71,6 +74,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p><b>Transaction boundary</b>: deliberately NO {@code @Transactional} —
  * every DB write is a single repository-save transaction, so no transaction
  * is ever held across the MQ send (CommandService precedent).</p>
+ *
+ * <p><b>Task 11 entry points</b>: {@link #onDeviceSilent}, {@link #onProjectSilent},
+ * {@link #onIntegrationFailure} and {@link #onDeviceResolved} feed the device
+ * silence / health monitor into this same pipeline (persist → gate → publish
+ * fully reused; severity per the spec §5.6 event-source matrix). The monitor
+ * owns the DB-backed semantic dedup (6 h windows) BEFORE calling these —
+ * the publisher itself dedups only via the storm gate.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -83,12 +93,24 @@ public class AlarmEventPublisher {
     /** Dead-window sweep cadence (gate calls); amortized O(1) bookkeeping. */
     private static final int DEAD_WINDOW_SWEEP_EVERY = 256;
 
+    /**
+     * Dedup-key prefixes of the Task 11 monitor events (plan Task 11 ruling;
+     * keys are NOT persisted — the monitor's own DB-backed dedup queries are
+     * the restart-safe anchor, these only carry into the NOTIFY_REQUEST
+     * payload and the in-process storm window).
+     */
+    static final String KEY_SILENCE_DEVICE = "silence:dev:";
+    static final String KEY_SILENCE_PROJECT = "silence:proj:";
+    static final String KEY_INTEGRATION_DEVICE = "integration:dev:";
+    static final String KEY_RESOLVED_DEVICE = "resolved:dev:";
+
     private final AlarmEventRepository alarmEventRepository;
     private final RegisteredDeviceRepository deviceRepository;
     private final NotifyRequestProducer notifyRequestProducer;
     private final AlarmProperties properties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final MeterRegistry meterRegistry;
 
     /** In-process storm-aggregation state, one per dedup-key (P-3). */
     private final ConcurrentHashMap<String, WindowState> windows = new ConcurrentHashMap<>();
@@ -126,6 +148,131 @@ public class AlarmEventPublisher {
         }
     }
 
+    // --------------------------------------------------- task 11 monitors
+
+    /**
+     * Single-device silence alarm (plan Task 11, spec §5.6 event matrix row
+     * "单设备静默"): WARN, device and project filled, dedup-key
+     * {@code silence:dev:<id>}, detail carries lastEventAt / expectedInterval
+     * / over-window duration. Called by {@link DeviceSilenceMonitor} only
+     * after its own DB-backed dedup check — a repeat call inside the dedup
+     * window would still publish (the monitor is the sole gatekeeper).
+     */
+    public void onDeviceSilent(RegisteredDevice device, Duration silentFor, Duration threshold) {
+        try {
+            AlarmEvent event = new AlarmEvent();
+            event.setSource(AlarmEventSource.DEVICE_SILENT);
+            event.setSeverity(AlarmSeverity.WARN);
+            event.setDeviceId(device.getId());
+            event.setProject(device.getProject());
+            event.setTitle(truncate("device silent: " + device.getDevEui()
+                    + " no uplink for " + humanize(silentFor)));
+            event.setDetail(silenceDetail(device, silentFor, threshold));
+            String body = "device " + device.getDevEui() + " (project " + device.getProject()
+                    + ") has not reported since " + device.getLastEventAt() + " — silent for "
+                    + humanize(silentFor) + " (expected interval "
+                    + device.getExpectedReportIntervalSeconds() + "s, alert window "
+                    + threshold.getSeconds() + "s)";
+            publish(event, KEY_SILENCE_DEVICE + device.getId(), body);
+        } catch (Exception e) {
+            // Red line: the monitor sweep must never fail because of the
+            // alarm pipeline — swallow + WARN only (Task 10 precedent).
+            log.warn("[AlarmEvent] device silent event for device {} failed: {}",
+                    device.getId(), summarize(e));
+        }
+    }
+
+    /**
+     * Project-wide silence alarm (plan Task 11, spec §5.6 event matrix row
+     * "全体设备静默"): ONE CRITICAL per project per dedup window with
+     * device_id NULL and dedup-key {@code silence:proj:<project>} — the
+     * platform/gateway-side failure signature. Individual device WARNs for
+     * the same project are suppressed by the monitor while this condition
+     * holds ("个体语义已被 project 级覆盖").
+     */
+    public void onProjectSilent(DeviceProject project, int judgeableDevices,
+                                int silentDevices, Duration longestSilence) {
+        try {
+            AlarmEvent event = new AlarmEvent();
+            event.setSource(AlarmEventSource.DEVICE_SILENT);
+            event.setSeverity(AlarmSeverity.CRITICAL);
+            event.setProject(project);
+            event.setTitle(truncate("project-wide device silence: " + project + " ("
+                    + silentDevices + "/" + judgeableDevices + " devices over window)"));
+            event.setDetail(projectSilenceDetail(project, judgeableDevices, silentDevices, longestSilence));
+            String body = "all " + judgeableDevices + " judgeable ACTIVE device(s) in project " + project
+                    + " are over their silence windows (longest " + humanize(longestSilence)
+                    + ") — platform or gateway-side failure suspected; individual device alarms "
+                    + "are suppressed while this holds. @all routing happens in L2.";
+            publish(event, KEY_SILENCE_PROJECT + project.name(), body);
+        } catch (Exception e) {
+            log.warn("[AlarmEvent] project silence event for {} failed: {}", project, summarize(e));
+        }
+    }
+
+    /**
+     * Southbound integration failure alarm (plan Task 11, spec §5.6 event
+     * matrix row "南向集成连续失败"): CRITICAL for a device whose
+     * consecutive_failures reached the configured threshold, dedup-key
+     * {@code integration:dev:<id>}, DB-backed 6 h dedup in the monitor.
+     */
+    public void onIntegrationFailure(RegisteredDevice device, int failures) {
+        try {
+            AlarmEvent event = new AlarmEvent();
+            event.setSource(AlarmEventSource.INTEGRATION);
+            event.setSeverity(AlarmSeverity.CRITICAL);
+            event.setDeviceId(device.getId());
+            event.setProject(device.getProject());
+            event.setTitle(truncate("southbound integration failing: " + device.getDevEui()
+                    + " " + failures + " consecutive failure(s)"));
+            event.setDetail(integrationDetail(device, failures));
+            String body = "device " + device.getDevEui() + " (project " + device.getProject()
+                    + ") recorded " + failures + " consecutive southbound integration failure(s) "
+                    + "(threshold " + properties.getIntegrationFailureThreshold() + ")";
+            publish(event, KEY_INTEGRATION_DEVICE + device.getId(), body);
+        } catch (Exception e) {
+            log.warn("[AlarmEvent] integration failure event for device {} failed: {}",
+                    device.getId(), summarize(e));
+        }
+    }
+
+    /**
+     * Device-silence RESOLVED (plan Task 11, spec §5.6 event matrix row
+     * "设备静默恢复"): INFO, dedup-key {@code resolved:dev:<id>}. Only for
+     * devices that previously received their OWN DEVICE_SILENT alarm — a
+     * device covered solely by a project-level CRITICAL resolves implicitly
+     * (the next round where project-wide silence no longer holds simply does
+     * not re-raise it; no project-level RESOLVED event is produced —
+     * recorded simplification, plan Task 11 ruling).
+     */
+    public void onDeviceResolved(RegisteredDevice device) {
+        try {
+            AlarmEvent event = new AlarmEvent();
+            event.setSource(AlarmEventSource.DEVICE_SILENT_RESOLVED);
+            event.setSeverity(AlarmSeverity.INFO);
+            event.setDeviceId(device.getId());
+            event.setProject(device.getProject());
+            event.setTitle(truncate("device silence resolved: " + device.getDevEui()));
+            ObjectNode node = objectMapper.createObjectNode();
+            node.put("deviceId", device.getId());
+            if (device.getDevEui() != null) {
+                node.put("devEui", device.getDevEui());
+            }
+            if (device.getLastEventAt() != null) {
+                node.put("lastEventAt", device.getLastEventAt().toString());
+            }
+            node.put("resolvedAt", clock.instant().toString());
+            event.setDetail(node.toString());
+            String body = "device " + device.getDevEui() + " (project " + device.getProject()
+                    + ") is reporting again (last uplink " + device.getLastEventAt()
+                    + ") — silence alert resolved";
+            publish(event, KEY_RESOLVED_DEVICE + device.getId(), body);
+        } catch (Exception e) {
+            log.warn("[AlarmEvent] device resolved event for device {} failed: {}",
+                    device.getId(), summarize(e));
+        }
+    }
+
     /**
      * Full pipeline for one alarm event. Never throws.
      *
@@ -147,23 +294,34 @@ public class AlarmEventPublisher {
                 return;
             }
             if (gate(saved, dedupKey) == GateDecision.AGGREGATE) {
+                counter("devicehub.alarm.aggregated").increment();
                 saved.setStatus(AlarmEventStatus.AGGREGATED);
                 alarmEventRepository.save(saved);
                 return;
             }
             boolean sent = notifyRequestProducer.publish(toNotifyRequest(saved, dedupKey, notifyBody));
             if (sent) {
+                counter("devicehub.alarm.published").increment();
                 saved.setStatus(AlarmEventStatus.PUBLISHED);
                 alarmEventRepository.save(saved);
             } else {
                 // MQ degraded (producer already WARN-logged): row stays PENDING
                 // per the v3.2 status semantics; the pipeline itself continues.
+                counter("devicehub.alarm.failed").increment();
                 log.warn("[AlarmEvent] NOTIFY_REQUEST degraded — event {} stays PENDING", saved.getId());
             }
         } catch (Exception e) {
+            counter("devicehub.alarm.failed").increment();
             log.warn("[AlarmEvent] publish pipeline failed for event {}: {}",
                     event.getTitle(), summarize(e));
         }
+    }
+
+    /** Publish-outcome counter (plan Task 11 metric group ②: 告警发布成败). */
+    private Counter counter(String name) {
+        return Counter.builder(name)
+                .description("Alarm-event pipeline publish outcomes (plan task 11)")
+                .register(meterRegistry);
     }
 
     // ------------------------------------------------- storm aggregation
@@ -256,6 +414,69 @@ public class AlarmEventPublisher {
                         return (st.sends.isEmpty() && latchExpired) ? null : st;
                     }
                 }));
+    }
+
+    // ------------------------------------------------- task 11 detail JSON
+
+    /**
+     * detail JSONB for DEVICE_SILENT device-level events (plan Task 11 field
+     * list: deviceId / devEui / lastEventAt / expectedReportIntervalSeconds /
+     * silenceThresholdSeconds / silentForSeconds / overWindowSeconds /
+     * occurredAt).
+     */
+    private String silenceDetail(RegisteredDevice device, Duration silentFor, Duration threshold) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("deviceId", device.getId());
+        if (device.getDevEui() != null) {
+            node.put("devEui", device.getDevEui());
+        }
+        if (device.getLastEventAt() != null) {
+            node.put("lastEventAt", device.getLastEventAt().toString());
+        }
+        node.put("expectedReportIntervalSeconds", device.getExpectedReportIntervalSeconds());
+        node.put("silenceThresholdSeconds", threshold.getSeconds());
+        node.put("silentForSeconds", silentFor.getSeconds());
+        node.put("overWindowSeconds", Math.max(0, silentFor.minus(threshold).getSeconds()));
+        node.put("occurredAt", clock.instant().toString());
+        return node.toString();
+    }
+
+    /** detail JSONB for project-wide DEVICE_SILENT events (plan Task 11). */
+    private String projectSilenceDetail(DeviceProject project, int judgeableDevices,
+                                        int silentDevices, Duration longestSilence) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("project", project.name());
+        node.put("judgeableDevices", judgeableDevices);
+        node.put("silentDevices", silentDevices);
+        node.put("longestSilenceSeconds", longestSilence.getSeconds());
+        node.put("observedAt", clock.instant().toString());
+        return node.toString();
+    }
+
+    /** detail JSONB for INTEGRATION events (plan Task 11). */
+    private String integrationDetail(RegisteredDevice device, int failures) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("deviceId", device.getId());
+        if (device.getDevEui() != null) {
+            node.put("devEui", device.getDevEui());
+        }
+        node.put("consecutiveFailures", failures);
+        node.put("threshold", properties.getIntegrationFailureThreshold());
+        node.put("occurredAt", clock.instant().toString());
+        return node.toString();
+    }
+
+    /** Compact human duration for titles/bodies, e.g. "6h 0m" / "2d 3h". */
+    private static String humanize(Duration d) {
+        long minutes = d.toMinutes();
+        if (minutes < 60) {
+            return minutes + "m";
+        }
+        long hours = minutes / 60;
+        if (hours < 48) {
+            return hours + "h " + (minutes % 60) + "m";
+        }
+        return (hours / 24) + "d " + (hours % 24) + "h";
     }
 
     /**

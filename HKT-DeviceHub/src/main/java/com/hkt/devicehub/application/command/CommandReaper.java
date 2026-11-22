@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
+import com.hkt.devicehub.application.alarm.DeviceSilenceMonitor;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.QueueStatus;
 import com.hkt.devicehub.application.command.DownlinkQueuePort.Submission;
 import com.hkt.devicehub.domain.model.DeviceCommand;
@@ -103,6 +104,18 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.UNACKED;
  * {@code registered_devices.expected_report_interval_seconds ←
  * idleReportIntervalMinutes × 60} (runMode=1 keeps the same value).</p>
  *
+ * <p><b>Silence &amp; health sweep</b> (plan Task 11): mounted at the END of
+ * the round (ruling 1) — {@link DeviceSilenceMonitor#scan()} runs after state
+ * sync and the zombie sweep, so the rows those steps just transitioned
+ * participate in the silence judgment with the newest facts. The switch is
+ * this Reaper's {@code reaper.enabled} (shared round); the monitor swallows
+ * its own failures per section and the call site carries a belt-and-braces
+ * catch, so the sweep can never break the command scan.</p>
+ *
+ * <p><b>Metrics</b> (plan Task 11, {@link CommandMetrics}): every persisted
+ * transition site below increments {@code devicehub.commands.transition}
+ * (status tag), and each enabled round records {@code devicehub.reaper.scan}.</p>
+ *
  * <p><b>Failure isolation</b> (acceptance §9.11): every row is processed in
  * its own try/catch — a TB outage leaves each row untouched (no sync, no
  * misjudgment) and the scan still covers the remaining rows. No
@@ -142,8 +155,20 @@ public class CommandReaper {
     private final AlarmEventPublisher alarmEventPublisher;
 
     /**
+     * Device silence &amp; health monitor (plan Task 11): invoked at the END
+     * of every enabled round — see the class javadoc. Same failure-isolation
+     * red line as the alarm pipeline: the command state machine comes first.
+     */
+    private final DeviceSilenceMonitor silenceMonitor;
+
+    /** Transition counters + the scan-round timer (plan Task 11 metrics). */
+    private final CommandMetrics metrics;
+
+    /**
      * One scan round. Runs unconditionally when enabled — every step is
-     * exception-isolated so the scheduler never sees a thrown error.
+     * exception-isolated so the scheduler never sees a thrown error. The
+     * timer ({@code devicehub.reaper.scan}) wraps the whole enabled round
+     * including the silence sweep.
      */
     @Scheduled(fixedDelayString = "${devicehub.commands.reaper.interval-ms:30000}",
             initialDelayString = "${devicehub.commands.reaper.initial-delay-ms:30000}")
@@ -151,6 +176,10 @@ public class CommandReaper {
         if (!properties.getReaper().isEnabled()) {
             return; // plan P-3 master switch: off = zero scanning, zero TB traffic
         }
+        metrics.reaperScanTimer().record(this::scanRound);
+    }
+
+    private void scanRound() {
         long startNanos = System.nanoTime();
         List<DeviceCommand> inFlight;
         List<DeviceCommand> zombies;
@@ -181,6 +210,7 @@ public class CommandReaper {
             }
         }
         sweepZombies(zombies, t);
+        sweepSilence();
         log.info("[CommandReaper] scan done: sent={} expired={} failed={} unacked={} zombieRequeued={} "
                         + "zombieFailed={} skipped={} in {} ms",
                 t.sent, t.expired, t.failed, t.unacked, t.zombieRequeued, t.zombieFailed, t.skipped,
@@ -213,6 +243,7 @@ public class CommandReaper {
             case EXPIRED -> {
                 row.setStatus(EXPIRED);
                 commandRepository.save(row);
+                metrics.transition(EXPIRED);
                 // Plan Task 10: terminal transition fires one COMMAND_TERMINAL
                 // alarm (WARN, dedup-key cmd:<id>) — failures swallowed inside.
                 alarmEventPublisher.onCommandTerminal(row);
@@ -236,6 +267,7 @@ public class CommandReaper {
         }
         row.setStatus(SENT);
         commandRepository.save(row);
+        metrics.transition(SENT);
         t.sent++;
     }
 
@@ -243,10 +275,25 @@ public class CommandReaper {
         row.setStatus(FAILED);
         row.setFailureReason(reason);
         commandRepository.save(row);
+        metrics.transition(FAILED);
         // Plan Task 10: terminal transition fires one COMMAND_TERMINAL alarm
         // (WARN, dedup-key cmd:<id>) — failures swallowed inside.
         alarmEventPublisher.onCommandTerminal(row);
         t.failed++;
+    }
+
+    /**
+     * Plan Task 11 (ruling 1): the silence/health sweep rides the END of this
+     * round, after state sync and the zombie sweep — the newest facts win.
+     * Never throws (the monitor swallows per section; this outer catch is
+     * belt and braces so the round's own log line still lands).
+     */
+    private void sweepSilence() {
+        try {
+            silenceMonitor.scan();
+        } catch (Exception e) {
+            log.warn("[CommandReaper] silence sweep aborted, command scan unaffected: {}", summarize(e));
+        }
     }
 
     // --------------------------------------------------------- ack window
@@ -275,6 +322,7 @@ public class CommandReaper {
         if (clock.instant().isAfter(sentAt.plusSeconds(window.getAsLong()))) {
             row.setStatus(UNACKED);
             commandRepository.save(row);
+            metrics.transition(UNACKED);
             t.unacked++;
         }
     }
@@ -293,6 +341,7 @@ public class CommandReaper {
                 row.setStatus(FAILED);
                 row.setFailureReason(truncate("zombie requeue failed: " + summarize(e)));
                 commandRepository.save(row);
+                metrics.transition(FAILED);
                 // Plan Task 10 (review fix): this inline FAILED is a terminal
                 // transition too — same COMMAND_TERMINAL alarm semantics as
                 // the toFailed verdicts (failures swallowed inside the

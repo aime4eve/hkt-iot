@@ -120,6 +120,13 @@ devicehub:
     notify-enabled: ${DEVICEHUB_ALARM_NOTIFY_ENABLED:true}
     aggregate-window-seconds: ${DEVICEHUB_ALARM_AGG_WINDOW_S:60}
     aggregate-threshold: ${DEVICEHUB_ALARM_AGG_THRESHOLD:10}
+    # 设备静默与健康监控（工单① plan Task 11，spec §5.6 事件源矩阵）：
+    # 静默窗 = max(interval-multiplier × expected_report_interval_seconds,
+    # silence-floor-hours)；语义去重窗沿用 silence-floor-hours（裁决只留三个
+    # 键，同涨同落：抬高 floor 即同步推迟重告）。本组全部有默认值。
+    silence-floor-hours: ${DEVICEHUB_ALARM_SILENCE_FLOOR_H:6}
+    interval-multiplier: ${DEVICEHUB_ALARM_INTERVAL_MULTIPLIER:3}
+    integration-failure-threshold: ${DEVICEHUB_ALARM_INTEGRATION_FAILURE_THRESHOLD:10}
 
 management:
   endpoints:

@@ -12,6 +12,7 @@ import com.hkt.devicehub.domain.model.DeviceProject;
 import com.hkt.devicehub.domain.model.RegisteredDevice;
 import com.hkt.devicehub.domain.repository.DeviceCommandRepository;
 import com.hkt.devicehub.domain.repository.RegisteredDeviceRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -74,7 +75,8 @@ class CommandServiceTest {
         alarmEventPublisher = mock(AlarmEventPublisher.class);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new CommandService(deviceRepository, commandRepository, queuePort,
-                new DownlinkEncoder(clock), mapper, clock, alarmEventPublisher);
+                new DownlinkEncoder(clock), mapper, clock, alarmEventPublisher,
+                new CommandMetrics(new SimpleMeterRegistry()));
         // Simulate IDENTITY id assignment so superseded_by assertions can pin
         // the generated new-command id, and snapshot tb_rpc_id at each save:
         // the service returns the SAME entity instance from every save, so

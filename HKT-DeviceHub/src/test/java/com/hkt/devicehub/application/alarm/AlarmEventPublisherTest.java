@@ -17,6 +17,8 @@ import com.hkt.devicehub.domain.repository.RegisteredDeviceRepository;
 import com.hkt.devicehub.infrastructure.config.AlarmProperties;
 import com.hkt.devicehub.infrastructure.mq.NotifyRequestMessage;
 import com.hkt.devicehub.infrastructure.mq.NotifyRequestProducer;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -38,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -51,8 +54,10 @@ import static org.mockito.Mockito.when;
  * (PENDING → PUBLISHED on send, PENDING on MQ degradation, AGGREGATED by the
  * storm gate), the storm aggregation window boundaries (10 published + 1
  * summary, one summary per window, sliding re-arm, restart re-seed via the
- * repository count), the never-throws red line, and the command-terminal
- * event shape (title/detail/dedup-key per plan Task 10).
+ * repository count), the never-throws red line, the command-terminal event
+ * shape (title/detail/dedup-key per plan Task 10), the Task 11 monitor entry
+ * points (silence/project/integration/resolved shapes and dedup-keys per the
+ * plan Task 11 ruling), and the publish-outcome metrics (ruling 7 ②).
  */
 class AlarmEventPublisherTest {
 
@@ -66,6 +71,7 @@ class AlarmEventPublisherTest {
     private NotifyRequestProducer producer;
     private AlarmProperties properties;
     private MutableClock clock;
+    private MeterRegistry meterRegistry;
     private AlarmEventPublisher publisher;
     private final ObjectMapper mapper = new ObjectMapper();
     private final AtomicLong idSequence = new AtomicLong(500);
@@ -79,8 +85,9 @@ class AlarmEventPublisherTest {
         producer = mock(NotifyRequestProducer.class);
         properties = new AlarmProperties(); // defaults: enabled, 60s, threshold 10
         clock = new MutableClock(T0);
+        meterRegistry = new SimpleMeterRegistry();
         publisher = new AlarmEventPublisher(alarmEventRepository, deviceRepository,
-                producer, properties, mapper, clock);
+                producer, properties, mapper, clock, meterRegistry);
         when(alarmEventRepository.save(any(AlarmEvent.class))).thenAnswer(inv -> {
             AlarmEvent event = inv.getArgument(0);
             statusAtSave.add(event.getStatus());
@@ -413,6 +420,156 @@ class AlarmEventPublisherTest {
         assertDoesNotThrow(() -> publisher.onCommandTerminal(failedRow()));
 
         verify(producer, never()).publish(any(NotifyRequestMessage.class));
+    }
+
+    // ------------------------------------------ task 11 monitor entry points
+
+    /** Active tracker-like device for the Task 11 entry-point tests. */
+    private RegisteredDevice activeDevice() {
+        RegisteredDevice device = new RegisteredDevice();
+        device.setId(DEVICE_ID);
+        device.setDevEui(DEV_EUI);
+        device.setProject(DeviceProject.LIVESTOCK);
+        device.setExpectedReportIntervalSeconds(60);
+        device.setLastEventAt(T0.minus(Duration.ofHours(6)));
+        return device;
+    }
+
+    private AlarmEvent lastSavedEvent() {
+        ArgumentCaptor<AlarmEvent> captor = ArgumentCaptor.forClass(AlarmEvent.class);
+        verify(alarmEventRepository, atLeast(2)).save(captor.capture());
+        return captor.getValue();
+    }
+
+    /**
+     * Plan Task 11 ruling 2: WARN, device+project filled, dedup-key
+     * {@code silence:dev:<id>}, detail carries lastEventAt / expectedInterval
+     * / over-window duration.
+     */
+    @Test
+    void onDeviceSilentBuildsTheWarnEventWithSilenceDetail() throws Exception {
+        Duration threshold = Duration.ofSeconds(21_600);
+
+        publisher.onDeviceSilent(activeDevice(), Duration.ofSeconds(21_601), threshold);
+
+        AlarmEvent e = lastSavedEvent();
+        assertEquals(AlarmEventSource.DEVICE_SILENT, e.getSource());
+        assertEquals(AlarmSeverity.WARN, e.getSeverity());
+        assertEquals(Long.valueOf(DEVICE_ID), e.getDeviceId());
+        assertEquals(DeviceProject.LIVESTOCK, e.getProject());
+        assertTrue(e.getTitle().startsWith("device silent: " + DEV_EUI));
+
+        JsonNode detail = mapper.readTree(e.getDetail());
+        assertEquals(7, detail.path("deviceId").asLong());
+        assertEquals(DEV_EUI, detail.path("devEui").asText());
+        assertEquals(T0.minus(Duration.ofHours(6)).toString(), detail.path("lastEventAt").asText());
+        assertEquals(60, detail.path("expectedReportIntervalSeconds").asInt());
+        assertEquals(21_600, detail.path("silenceThresholdSeconds").asLong());
+        assertEquals(21_601, detail.path("silentForSeconds").asLong());
+        assertEquals(1, detail.path("overWindowSeconds").asLong());
+        assertTrue(detail.has("occurredAt"));
+
+        NotifyRequestMessage m = allMessages(1).get(0);
+        assertEquals("silence:dev:7", m.dedupKey());
+        assertEquals("DEVICE_SILENT", m.source());
+        assertEquals("WARN", m.severity());
+        assertEquals(AlarmEventStatus.PUBLISHED, e.getStatus());
+    }
+
+    /**
+     * Plan Task 11 ruling 4: ONE project-level CRITICAL, device_id NULL,
+     * dedup-key {@code silence:proj:<project>}.
+     */
+    @Test
+    void onProjectSilentBuildsTheCriticalProjectEvent() throws Exception {
+        publisher.onProjectSilent(DeviceProject.LIVESTOCK, 3, 3, Duration.ofHours(9));
+
+        AlarmEvent e = lastSavedEvent();
+        assertEquals(AlarmEventSource.DEVICE_SILENT, e.getSource());
+        assertEquals(AlarmSeverity.CRITICAL, e.getSeverity());
+        assertNull(e.getDeviceId());
+        assertEquals(DeviceProject.LIVESTOCK, e.getProject());
+        assertTrue(e.getTitle().contains("LIVESTOCK"));
+        assertTrue(e.getTitle().contains("3/3"));
+
+        JsonNode detail = mapper.readTree(e.getDetail());
+        assertEquals("LIVESTOCK", detail.path("project").asText());
+        assertEquals(3, detail.path("judgeableDevices").asInt());
+        assertEquals(3, detail.path("silentDevices").asInt());
+        assertEquals(Duration.ofHours(9).getSeconds(), detail.path("longestSilenceSeconds").asLong());
+
+        NotifyRequestMessage m = allMessages(1).get(0);
+        assertEquals("silence:proj:LIVESTOCK", m.dedupKey());
+        assertTrue(m.body().contains("suppressed"), "body states the individual suppression");
+    }
+
+    /** Plan Task 11 ruling 5: CRITICAL INTEGRATION, device filled, key {@code integration:dev:<id>}. */
+    @Test
+    void onIntegrationFailureBuildsTheCriticalEvent() throws Exception {
+        publisher.onIntegrationFailure(activeDevice(), 10);
+
+        AlarmEvent e = lastSavedEvent();
+        assertEquals(AlarmEventSource.INTEGRATION, e.getSource());
+        assertEquals(AlarmSeverity.CRITICAL, e.getSeverity());
+        assertEquals(Long.valueOf(DEVICE_ID), e.getDeviceId());
+        assertEquals(DeviceProject.LIVESTOCK, e.getProject());
+
+        JsonNode detail = mapper.readTree(e.getDetail());
+        assertEquals(10, detail.path("consecutiveFailures").asInt());
+        assertEquals(10, detail.path("threshold").asInt());
+
+        NotifyRequestMessage m = allMessages(1).get(0);
+        assertEquals("integration:dev:7", m.dedupKey());
+        assertEquals("INTEGRATION", m.source());
+        assertEquals("CRITICAL", m.severity());
+    }
+
+    /** Plan Task 11 ruling 6: INFO RESOLVED, key {@code resolved:dev:<id>}. */
+    @Test
+    void onDeviceResolvedBuildsTheInfoEvent() throws Exception {
+        publisher.onDeviceResolved(activeDevice());
+
+        AlarmEvent e = lastSavedEvent();
+        assertEquals(AlarmEventSource.DEVICE_SILENT_RESOLVED, e.getSource());
+        assertEquals(AlarmSeverity.INFO, e.getSeverity());
+        assertEquals(Long.valueOf(DEVICE_ID), e.getDeviceId());
+
+        JsonNode detail = mapper.readTree(e.getDetail());
+        assertEquals(T0.minus(Duration.ofHours(6)).toString(), detail.path("lastEventAt").asText());
+        assertTrue(detail.has("resolvedAt"));
+
+        NotifyRequestMessage m = allMessages(1).get(0);
+        assertEquals("resolved:dev:7", m.dedupKey());
+        assertEquals("DEVICE_SILENT_RESOLVED", m.source());
+        assertEquals("INFO", m.severity());
+    }
+
+    /** Red line: the monitor entry points swallow everything (Task 10 precedent). */
+    @Test
+    void monitorEntryPointsSwallowEveryFailure() {
+        when(alarmEventRepository.save(any(AlarmEvent.class)))
+                .thenThrow(new IllegalStateException("db down"));
+
+        assertDoesNotThrow(() -> publisher.onDeviceSilent(activeDevice(), Duration.ofHours(7), Duration.ofHours(6)));
+        assertDoesNotThrow(() -> publisher.onProjectSilent(DeviceProject.LIVESTOCK, 2, 2, Duration.ofHours(7)));
+        assertDoesNotThrow(() -> publisher.onIntegrationFailure(activeDevice(), 12));
+        assertDoesNotThrow(() -> publisher.onDeviceResolved(activeDevice()));
+
+        verify(producer, never()).publish(any(NotifyRequestMessage.class));
+    }
+
+    /** Plan Task 11 ruling 7 ②: publish outcomes land on devicehub.alarm.* counters. */
+    @Test
+    void publishMetricsCountTheOutcomes() {
+        publisher.publish(event(DEVICE_ID), "cmd:1", "body"); // PUBLISHED
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(false);
+        publisher.publish(event(DEVICE_ID), "cmd:2", "body"); // degraded → FAILED
+        when(producer.publish(any(NotifyRequestMessage.class))).thenReturn(true);
+        publishEvents(11, "cmd:3"); // 10 PUBLISHED + 1 AGGREGATED
+
+        assertEquals(11.0, meterRegistry.get("devicehub.alarm.published").counter().count());
+        assertEquals(1.0, meterRegistry.get("devicehub.alarm.failed").counter().count());
+        assertEquals(1.0, meterRegistry.get("devicehub.alarm.aggregated").counter().count());
     }
 
     // ------------------------------------------------------------- tallying

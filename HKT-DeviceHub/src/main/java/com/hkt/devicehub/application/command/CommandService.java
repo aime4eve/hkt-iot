@@ -113,6 +113,14 @@ public class CommandService {
     private final AlarmEventPublisher alarmEventPublisher;
 
     /**
+     * Transition counters (plan Task 11 metrics, ruling 7 ①): incremented
+     * AFTER each persisted status change (create PENDING / cancel CANCELLED /
+     * supersede SUPERSEDED / enqueue-failure FAILED) so the counter reflects
+     * what actually landed in the DB.
+     */
+    private final CommandMetrics metrics;
+
+    /**
      * Audit seq for the downlink header (spec §5.3): the device ACK does NOT
      * echo the downlink seq (it carries the device's own uplink counter,
      * communicate.c:302-320), so this number is written to
@@ -209,6 +217,7 @@ public class CommandService {
         // Single short transaction: durable BEFORE any queue call below (see
         // class javadoc for the crash window / Reaper zombie sweep).
         DeviceCommand saved = commandRepository.save(row);
+        metrics.transition(PENDING);
 
         for (DeviceCommand old : inFlight) {
             supersede(old, saved.getId());
@@ -237,6 +246,7 @@ public class CommandService {
             saved.setStatus(DeviceCommandStatus.FAILED);
             saved.setFailureReason(summarize(e));
             commandRepository.save(saved);
+            metrics.transition(DeviceCommandStatus.FAILED);
             // Plan Task 10: FAILED transition fires one COMMAND_TERMINAL alarm
             // (WARN, dedup-key cmd:<id>) — failures are swallowed inside.
             alarmEventPublisher.onCommandTerminal(saved);
@@ -291,13 +301,17 @@ public class CommandService {
         }
         if (command.getTbRpcId() == null) {
             command.setStatus(DeviceCommandStatus.CANCELLED);
-            return commandRepository.save(command);
+            DeviceCommand saved = commandRepository.save(command);
+            metrics.transition(DeviceCommandStatus.CANCELLED);
+            return saved;
         }
         CancelResult result = downlinkQueuePort.cancel(command.getTbRpcId());
         return switch (result) {
             case DELETED, NOT_FOUND -> {
                 command.setStatus(DeviceCommandStatus.CANCELLED);
-                yield commandRepository.save(command);
+                DeviceCommand saved = commandRepository.save(command);
+                metrics.transition(DeviceCommandStatus.CANCELLED);
+                yield saved;
             }
             case ALREADY_DELIVERED -> throw new CommandException(
                     CommandException.Code.COMMAND_ALREADY_DELIVERED,
@@ -393,6 +407,7 @@ public class CommandService {
         old.setStatus(SUPERSEDED);
         old.setSupersededBy(newCommandId);
         commandRepository.save(old);
+        metrics.transition(SUPERSEDED);
     }
 
     /**
