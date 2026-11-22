@@ -9,6 +9,7 @@
 > **v2 修订记录**（2026-11-21）：依两个独立评审子智能体（协议/固件面 + 系统设计面）共 15+ 项事实修正重写；D4 裁决落定排队架构=方案A；与 roadmap-commands.md 的偏离清单见 §10.2。v1 见 MR !1。
 > **v2.1 修订记录**（2026-11-22）：吸收外部评审 10 项（ACK 窗口公式补旧间隔项、runMode=0 置零范围=双时段槽 12B、§9.9 Testcontainers→dev 冒烟）。
 > **v2.2 修订记录**（2026-11-22）：用户裁决补齐命令监管缺口——§1 范围内新增 console `#/commands` 监管视图；§5.2 删除 v1 残留 ALTER（间隔列 V3 已建）；§9 增验收第 13 条。
+> **v3.4 修订记录**（2026-11-22）：用户追裁决 Task 9 选 A 案——推翻「console 不新建后端端点」约束（与"全局命令列表"目标互斥），§4 表新增运维只读端点 `GET /api/v1/commands` 一行（**标注 console/ops only，工单②不消费，command-api-contract 不动**）；§1 监管视图描述同步改写。
 
 ## 1. 目标与范围
 
@@ -23,7 +24,7 @@
 - capabilities 下行能力校验（§6）；
 - 队列与投递=ThingsBoard persistent RPC（§7，D4=A 裁决：排队作为 DeviceHub 通用能力下沉，不自建调度队列）；
 - 命令编码器：`setTimeSync`(0x80)、`setReportConfig`(0x39)（帧格式 §8）；
-- 命令监管视图（v2.2 增补）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消/**终态一键重发（POST 同 payload 新命令，§5.1"重试=新建命令"语义）**，消费 §4 既有 REST，不新建后端端点；不做终态后自动补发（v2.2 定案：ACK 匹配未启用期间窗口到期≠失败，自动补发放大空口下发，Class A 空口/电池/duty 不允许）。
+- 命令监管视图（v2.2 增补；v3.4 A 案改写）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消/**终态一键重发（POST 同 payload 新命令，§5.1"重试=新建命令"语义）**，消费 §4 既有 REST + **v3.4 新增运维只读端点 `GET /api/v1/commands`**（跨设备全局列表，console/ops only，工单②不消费）；不做终态后自动补发（v2.2 定案：ACK 匹配未启用期间窗口到期≠失败，自动补发放大空口下发，Class A 空口/电池/duty 不允许）。
 
 **范围外**：
 - 设备端固件改动（D5 裁决：本期零固件改动；固件侧问题另立 [firmware-optimization-requirements.md](firmware-optimization-requirements.md)）；
@@ -86,6 +87,7 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
 | GET | `/api/v1/devices/{deviceId}/commands?status=&limit=&offset=` | 该设备命令列表（倒序） | 头 `X-Project`；`limit` 默认 20 上限 100，`offset` 分页 | `200 {"items":[…],"total":n}` |
 | GET | `/api/v1/commands/{commandId}` | 单条详情 | 头 `X-Project` | `200` 单对象 + `payload` 回显 |
 | POST | `/api/v1/commands/{commandId}/cancel` | 取消 | 头 `X-Project` | PENDING→`200 CANCELLED`；已 SENT（TB 已 DELIVERED，窗口已占用不可撤）→ `409 COMMAND_ALREADY_DELIVERED`；已终态→`409 COMMAND_TERMINAL` |
+| GET | `/api/v1/commands?deviceId=&status=&command=&from=&to=&limit=&offset=` | **跨设备全局命令列表（v3.4 A 案增补，console/ops only——工单②不消费，不进 contract）**：视野=X-Project 对应 project 的全部设备 | 头 `X-Project`（缺失 400 MISSING_PROJECT_HEADER）；`deviceId` 可选（**列表类筛选：不属于该 project→空列表，不 404 不泄露**）；`status` 逗号多值同既有口径；`command` ∈ {setTimeSync,setReportConfig}（非法值→400 旧载体）；`from`/`to` ISO-8601，createdAt 窗口含头含尾；`limit` 默认 20 上限 100、`offset` 行偏移（同既有口径） | `200 {"items":[…],"total":n}` 既有 ListResponse\<CommandListItemResponse\> 同款投影，createdAt 倒序 |
 
 **约束**：
 - `command` 一期枚举：`setTimeSync` / `setReportConfig`；必须 ∈ 该设备 `capabilities.commands` 白名单，否则 `422 COMMAND_NOT_SUPPORTED`。

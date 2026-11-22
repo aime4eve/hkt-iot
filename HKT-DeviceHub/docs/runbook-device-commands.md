@@ -196,6 +196,14 @@ curl -s -X POST "$HUB/api/v1/devices/$DEVICE_ID/commands" \
 curl -s -H 'X-Project: LIVESTOCK' "$HUB/api/v1/devices/$DEVICE_ID/commands?limit=20&offset=0"
 # 预期 200：{"items":[...],"total":1}
 
+# 2b. 全局命令列表（plan Task 9 v3.4 A 案，console/ops 专用端点：跨设备、X-Project 视野）
+curl -s -H 'X-Project: LIVESTOCK' "$HUB/api/v1/commands?limit=20&offset=0"
+# 预期 200：{"items":[...],"total":n}（deviceId/status/command/from/to 均可选筛选；from/to ISO-8601 含头含尾）
+# 交叉验证（不泄露口径）：PARKING 头 + LIVESTOCK 设备的 deviceId -> 200 空列表（不是 404）
+#   curl -s -H 'X-Project: PARKING' "$HUB/api/v1/commands?deviceId=$DEVICE_ID"
+# 守卫：头缺失 -> 400 {"code":"MISSING_PROJECT_HEADER"}（curl 不带 -H 即触发）
+# ⚠ JPQL 语义正确性 mock 无法验证——本端点首次真实查询在此处完成验证（plan Task 9 验证步骤）
+
 # 3. 详情（payload 回显 = 校验后的规范化 JSON）
 curl -s -H 'X-Project: LIVESTOCK' "$HUB/api/v1/commands/$COMMAND_ID"
 # 预期 200：单对象，含 command/status/payload/tbRpcId/correlationId/expectedIntervalAtCreation/各时间戳
@@ -218,11 +226,13 @@ curl -s -X POST "$HUB/api/v1/devices/$DEVICE_ID/commands" -H 'Content-Type: appl
 # 预期 400：{"code":"MISSING_PROJECT_HEADER"}
 ```
 
-## 11. springdoc 四端点快照核对——**§6 部署后执行**
+**内网暴露面（Task 9 v3.4 增补）**：命令监管视图 `console/index.html#/commands` 与端点 `GET /api/v1/commands` 随 DeviceHub 主服务同端口暴露（dev=172.17.10.206:8080，内网可达面与既有 console 各视图一致，无新增端口/新增鉴权边界）。`GET /api/v1/commands` 为运维只读端点（console/ops only，工单②不消费）；写操作（取消/重发）仍走既有冻结契约端点，X-Project 头在 console 侧全量携带。
+
+## 11. springdoc 命令端点快照核对——**§6 部署后执行**
 
 1. 打开 `http://172.17.10.206:8080/swagger-ui.html`；
-2. 核对命令四端点齐备：`POST /api/v1/devices/{deviceId}/commands`、`GET /api/v1/devices/{deviceId}/commands`、`GET /api/v1/commands/{commandId}`、`POST /api/v1/commands/{commandId}/cancel`；
-3. 路径快照：`curl -s http://172.17.10.206:8080/v3/api-docs | jq '.paths | keys[]' | grep command` 应恰好返回上述四条（无 501 占位残留）；
+2. 核对命令五端点齐备（v3.4 A 案起为五条）：`POST /api/v1/devices/{deviceId}/commands`、`GET /api/v1/devices/{deviceId}/commands`、**`GET /api/v1/commands`（Task 9 A 案，console/ops only）**、`GET /api/v1/commands/{commandId}`、`POST /api/v1/commands/{commandId}/cancel`；
+3. 路径快照：`curl -s http://172.17.10.206:8080/v3/api-docs | jq '.paths | keys[]' | grep command` 应恰好返回上述五条（无 501 占位残留）；
 4. schema 抽查：文档含 `CreateCommandResponse`（commandId/status/tbRpcId）、`CancelResponse`（commandId/status）、`CommandDetailResponse`（payload 回显 + 各时间戳）与统一错误四字段载体 `{status,error,message,code}`。
 
 ## 12. M0 六步骤操作指引（真机；等待用户排期设备）

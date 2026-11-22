@@ -129,6 +129,8 @@ section.view[hidden] { display: none; }
 .badge.ok     { color: var(--ok);     border-color: color-mix(in srgb, var(--ok) 45%, transparent);     background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .badge.warn   { color: var(--warn);   border-color: color-mix(in srgb, var(--warn) 45%, transparent);   background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .badge.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+/* Command eight-state badges (Task 9): PENDING/SENT ride on --accent; CANCELLED/SUPERSEDED keep the default --text-dim badge */
+.badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 /* ============ 按钮 ============ */
 .btn {
@@ -164,7 +166,7 @@ td .eui { font-family: var(--mono); font-size: 12.5px; color: var(--accent); }
 
 /* ============ 工具条 / 筛选 ============ */
 .toolbar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
-.toolbar select, .toolbar input[type="text"] {
+.toolbar select, .toolbar input[type="text"], .toolbar input[type="datetime-local"] {
   background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius);
   padding: var(--space-1) var(--space-3); font-size: 13px;
 }
@@ -424,6 +426,22 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
 .page-nav { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-3); font-size: 12.5px; color: var(--text-dim); }
 .page-nav .mono { font-family: var(--mono); }
 .pf-select { background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: 13px; color: var(--text); }
+
+/* ============ 命令监管（Task 9 A 案） ============ */
+.cmd-status-filter { display: inline-flex; gap: var(--space-1); flex-wrap: wrap; }
+.cmd-status-filter label {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--bg-inset); border: 1px solid var(--border); border-radius: 999px;
+  padding: 1px var(--space-2); font-size: 12px; color: var(--text-dim); cursor: pointer;
+}
+.cmd-status-filter label.on { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.cmd-detail-row > td { background: var(--bg-inset); white-space: normal; }
+.cmd-detail-row h4 { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .6px; margin-bottom: var(--space-2); }
+.cmd-payload {
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3); font-family: var(--mono); font-size: 12px;
+  word-break: break-all; white-space: pre-wrap; margin: 0 0 var(--space-3); color: var(--text);
+}
 </style>
 </head>
 <body>
@@ -443,6 +461,7 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
   <nav class="tabs" id="tabs">
     <button data-view="dashboard" class="active">工作台</button>
     <button data-view="devices">设备台账</button>
+    <button data-view="commands">命令监管</button>
     <button data-view="preflight">接入预检</button>
     <button data-view="governance">治理中心 <i class="dot danger tab-dot" id="govDot" title="有待处理冲突" hidden></i></button>
   </nav>
@@ -606,6 +625,62 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
       </div>
     </div>
     <div data-state-panel="devices" hidden></div>
+  </section>
+
+  <!-- ============ 视图：命令监管（plan Task 9，2026-11-22 A 案） ============ -->
+  <section class="view" id="view-commands" hidden>
+    <div class="toolbar">
+      <span class="dim" style="font-size:13px">下行命令全局监管 · GET /api/v1/commands（X-Project 视野 · console/ops 专用端点，工单②不消费）</span>
+      <span class="count" id="cmdUpdated"></span>
+    </div>
+    <div class="banner" id="cmdFailBanner" hidden style="margin:0 0 var(--space-3);padding:var(--space-2) var(--space-3)">
+      <i class="dot danger"></i><span id="cmdFailText">—</span>
+      <button class="btn ghost sm" id="cmdFailJump" style="color:var(--danger);border-color:var(--danger)">跳转失败筛选</button>
+    </div>
+    <div data-state-body="commands">
+      <div class="toolbar">
+        <select id="cmdFltProject" title="X-Project 头：所有命令请求必带（列表视野=该 project 的设备）">
+          <option value="LIVESTOCK">LIVESTOCK</option>
+          <option value="PARKING">PARKING</option>
+        </select>
+        <input type="text" id="cmdFltDevice" class="mono" placeholder="设备号 deviceId" autocomplete="off" spellcheck="false" style="width:130px"
+               title="registered_devices.id；可选筛选，不属于当前 project 的设备号返回空列表（不泄露）">
+        <select id="cmdFltCommand" title="命令类型筛选（非法值后端 400）">
+          <option value="">全部命令</option>
+          <option value="setReportConfig">setReportConfig (0x39)</option>
+          <option value="setTimeSync">setTimeSync (0x80)</option>
+        </select>
+        <span class="cmd-status-filter" id="cmdFltStatuses" title="状态多选（逗号多值下传）"></span>
+        <label title="createdAt 窗口下限（含头，ISO-8601 下传）">从 <input type="datetime-local" id="cmdFltFrom"></label>
+        <label title="createdAt 窗口上限（含尾，ISO-8601 下传）">至 <input type="datetime-local" id="cmdFltTo"></label>
+        <button class="btn ghost sm" id="cmdFltClear">清除筛选</button>
+        <span class="count" id="cmdCount"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>命令号</th><th>设备</th><th>命令</th><th>状态</th><th>创建时间</th>
+              <th title="投递时刻（TB DELIVERED）/ 确认时刻（设备 ACK），未发生显示 —">投递 / 确认</th>
+              <th title="correlation_id = 下行帧 seq，仅事后审计对账，非匹配键（spec §5.3）">审计号</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="cmdTbody"></tbody>
+        </table>
+      </div>
+      <div class="page-nav">
+        <button class="btn ghost sm" id="cmdPagePrev">上一页</button>
+        <span class="mono" id="cmdPageInfo">—</span>
+        <button class="btn ghost sm" id="cmdPageNext">下一页</button>
+        <span class="dim" style="font-size:12px">每页 20 条 · 30s 自动刷新 · 点击行展开详情</span>
+      </div>
+      <div class="empty-state" id="cmdEmpty" hidden>
+        <span class="icon" style="color:var(--text-dim)">◇</span>
+        <span>没有符合条件的命令</span>
+      </div>
+    </div>
+    <div data-state-panel="commands" hidden></div>
   </section>
 
   <!-- ============ 视图三：接入预检 ============ -->
@@ -780,7 +855,7 @@ function toast(msg, isErr) {
 }
 
 /* ================= 视图切换（含 hash 路由） ================= */
-const VIEWS = ['dashboard', 'devices', 'preflight', 'governance'];
+const VIEWS = ['dashboard', 'devices', 'commands', 'preflight', 'governance'];
 let currentView = 'dashboard';
 function switchView(name, skipHash) {
   if (!VIEWS.includes(name)) name = 'dashboard';
@@ -792,6 +867,7 @@ function switchView(name, skipHash) {
   if (!skipHash) history.replaceState(null, '', '#/' + name);
   if (name === 'dashboard') refreshDashboard();
   else if (name === 'devices') refreshDevices();
+  else if (name === 'commands') refreshCommands();
   else if (name === 'governance') refreshGovernance();
 }
 $('#tabs').addEventListener('click', e => {
@@ -803,10 +879,11 @@ $('#tabs').addEventListener('click', e => {
 const SKELETONS = {
   dashboard: '<div class="sk" style="height:260px;margin-bottom:var(--space-4)"></div><div class="grid dash"><div class="sk" style="height:180px"></div><div class="sk" style="height:180px"></div><div class="sk" style="height:180px"></div></div>',
   devices: '<div class="sk" style="height:420px"></div>',
+  commands: '<div class="sk" style="height:60px;margin-bottom:var(--space-3)"></div><div class="sk" style="height:360px"></div>',
   governance: '<div class="sk" style="height:140px;margin-bottom:var(--space-3)"></div><div class="sk" style="height:120px;margin-bottom:var(--space-3)"></div><div class="sk" style="height:100px"></div>',
   preflight: ''
 };
-const VIEW_API = { dashboard:'channels/health + channels/topology', devices:'devices', preflight:'devices/preflight', governance:'devices/local-conflicts + devices/conflicts + disposals' };
+const VIEW_API = { dashboard:'channels/health + channels/topology', devices:'devices', commands:'commands（X-Project 视野）', preflight:'devices/preflight', governance:'devices/local-conflicts + devices/conflicts + disposals' };
 function showState(view, kind) {
   const body = document.querySelector('[data-state-body="' + view + '"]');
   const panel = document.querySelector('[data-state-panel="' + view + '"]');
@@ -822,10 +899,11 @@ document.addEventListener('click', e => {
   const v = retry.dataset.retry;
   if (v === 'dashboard') refreshDashboard(true);
   else if (v === 'devices') refreshDevices(true);
+  else if (v === 'commands') refreshCommands(true);
   else if (v === 'governance') refreshGovernance(true);
 });
 /* first paint: show skeletons */
-['dashboard', 'devices', 'governance'].forEach(v => showState(v, 'loading'));
+['dashboard', 'devices', 'commands', 'governance'].forEach(v => showState(v, 'loading'));
 
 /* ================= 全局状态栏 / 横幅 ================= */
 let healthCache = null, topoCache = null, gapCache = null;
@@ -1621,6 +1699,290 @@ $('#drawerMask').addEventListener('click', closeDrawer);
 </script>
 <script>
 'use strict';
+/* ================= 命令监管（plan Task 9，2026-11-22 A 案裁决） =================
+   Consumes the ops-only global list endpoint GET /api/v1/commands (X-Project
+   scope = every device of the selected project) plus the frozen contract
+   endpoints detail/cancel/create. EVERY request below carries the X-Project
+   header from the view's project selector (cmdApi wrapper). */
+const CMD_PAGE_SIZE = 20;
+const CMD_STATES = {
+  /* eight states (spec §5.1) -> badge token mapping (plan Task 9):
+     ACKED=--ok / UNACKED·EXPIRED=--warn / FAILED=--danger /
+     PENDING·SENT=--accent / CANCELLED·SUPERSEDED=default --text-dim */
+  PENDING:    { cls: 'accent', label: '排队中' },
+  SENT:       { cls: 'accent', label: '已投递' },
+  ACKED:      { cls: 'ok',     label: '已确认' },
+  UNACKED:    { cls: 'warn',   label: '未确认' },
+  FAILED:     { cls: 'danger', label: '失败' },
+  EXPIRED:    { cls: 'warn',   label: '已过期' },
+  CANCELLED:  { cls: '',       label: '已取消' },
+  SUPERSEDED: { cls: '',       label: '已作废' }
+};
+let cmdPageData = null;
+let cmdOffset = 0;
+const cmdBusy = {};                // commandId -> action in flight (survives re-render)
+const cmdExpanded = new Set();     // expanded detail rows (survives the 30s poll re-render)
+const cmdDetailCache = new Map();  // commandId -> detail response (payload echo)
+
+/* All command requests ride on the selected X-Project (view-wide scope). */
+function cmdApi(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({}, opts.headers, { 'X-Project': $('#cmdFltProject').value });
+  return api(path, opts);
+}
+
+/* status multi-select chips (comma-joined multi-value filter) */
+function renderStatusChips() {
+  const box = $('#cmdFltStatuses');
+  box.innerHTML = Object.keys(CMD_STATES).map(st =>
+    '<label data-status="' + st + '"><input type="checkbox" value="' + st + '">' + st + '</label>'
+  ).join('');
+  box.addEventListener('change', () => {
+    box.querySelectorAll('label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+    cmdOffset = 0; refreshCommands();
+  });
+}
+function selectedStatuses() {
+  return $$('#cmdFltStatuses input:checked').map(i => i.value);
+}
+function setStatusChips(values) {
+  $$('#cmdFltStatuses input').forEach(i => { i.checked = values.includes(i.value); });
+  $$('#cmdFltStatuses label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+}
+
+function cmdStatusBadge(st) {
+  const meta = CMD_STATES[st] || { cls: '', label: st };
+  return '<span class="badge ' + meta.cls + '" title="状态枚举：' + esc(st) + '">' + esc(meta.label) + '</span>';
+}
+
+function cmdActionHtml(c) {
+  if (cmdBusy[c.commandId]) return '<span class="badge proj working">处理中…</span>';
+  const btns = [];
+  /* In-flight cancel: only PENDING rows — SENT is answered 409
+     COMMAND_ALREADY_DELIVERED by the contract (the frame cannot be un-sent). */
+  if (c.status === 'PENDING') {
+    btns.push('<button class="btn ghost sm" data-cmd-act="cancel" data-id="' + c.commandId + '">取消</button>');
+  }
+  /* Terminal retry = new command (spec §5.1); offered on FAILED/EXPIRED/UNACKED. */
+  if (c.status === 'FAILED' || c.status === 'EXPIRED' || c.status === 'UNACKED') {
+    btns.push('<button class="btn sm" data-cmd-act="resend" data-id="' + c.commandId + '">重发</button>');
+  }
+  return btns.length ? '<span class="row-actions">' + btns.join('') + '</span>' : '<span class="dim">—</span>';
+}
+
+function cmdDetailBody(d) {
+  const kv = (k, v) => '<div class="kv"><span class="k">' + k + '</span><span class="v mono">' +
+    esc(v == null || v === '' ? '—' : String(v)) + '</span></div>';
+  return '<div style="padding:var(--space-3)">' +
+    '<h4>payload（校验后规范化 JSON 回显）</h4>' +
+    '<pre class="cmd-payload">' + esc(JSON.stringify(d.payload == null ? {} : d.payload, null, 2)) + '</pre>' +
+    '<h4>标识与追踪</h4>' +
+    kv('tbRpcId（TB persistent RPC）', d.tbRpcId) +
+    kv('correlationId（下行帧 seq 审计号）', d.correlationId) +
+    kv('failureReason', d.failureReason) +
+    kv('supersededBy（被作废，指向新命令号）', d.supersededBy) +
+    kv('expectedIntervalAtCreation（创建时设备期望间隔快照）',
+      d.expectedIntervalAtCreation ? humanizeInterval(d.expectedIntervalAtCreation) + '（' + d.expectedIntervalAtCreation + 's）' : '—') +
+    '<h4 style="margin-top:var(--space-3)">时间戳</h4>' +
+    kv('createdAt（创建）', fmtAbs(d.createdAt)) +
+    kv('updatedAt（最近状态变更）', fmtAbs(d.updatedAt)) +
+    kv('sentAt（TB 投递）', fmtAbs(d.sentAt)) +
+    kv('ackedAt（设备 ACK）', fmtAbs(d.ackedAt)) +
+    '</div>';
+}
+
+async function hydrateCmdDetail(id) {
+  const cell = document.querySelector('[data-detail-for="' + id + '"]');
+  if (!cell) return;
+  let d = cmdDetailCache.get(id);
+  if (!d) {
+    try {
+      d = await cmdApi('/commands/' + id);
+      cmdDetailCache.set(id, d);
+    } catch (e) {
+      cell.innerHTML = '<div class="error-state small"><p>✕ 详情加载失败：' + esc(e.message) + '</p></div>';
+      return;
+    }
+  }
+  /* the row may have been collapsed (or re-rendered away) while fetching */
+  if (!cmdExpanded.has(id)) return;
+  const fresh = document.querySelector('[data-detail-for="' + id + '"]');
+  if (fresh) fresh.innerHTML = cmdDetailBody(d);
+}
+
+function renderCmdRows() {
+  const items = (cmdPageData && cmdPageData.items) || [];
+  const total = cmdPageData ? cmdPageData.total : 0;
+  $('#cmdTbody').innerHTML = items.map(c => {
+    const expanded = cmdExpanded.has(c.commandId);
+    return '<tr class="cmd-row" data-id="' + c.commandId + '">' +
+      '<td class="mono">' + c.commandId + '</td>' +
+      '<td class="mono" title="registered_devices.id">' + c.deviceId + '</td>' +
+      '<td>' + esc(c.command) + '</td>' +
+      '<td>' + cmdStatusBadge(c.status) + '</td>' +
+      '<td title="' + fmtAbs(c.createdAt) + '">' + relTime(c.createdAt) + '</td>' +
+      '<td class="dim mono" title="投递 ' + fmtAbs(c.sentAt) + ' / 确认 ' + fmtAbs(c.ackedAt) + '">' +
+        (c.sentAt ? fmtAbs(c.sentAt) : '—') + ' / ' + (c.ackedAt ? fmtAbs(c.ackedAt) : '—') + '</td>' +
+      '<td class="mono dim">' + esc(c.correlationId || '—') + '</td>' +
+      '<td>' + cmdActionHtml(c) + '</td>' +
+      '</tr>' +
+      (expanded
+        ? '<tr class="cmd-detail-row"><td colspan="8" data-detail-for="' + c.commandId + '"><div class="dim">加载中…</div></td></tr>'
+        : '');
+  }).join('');
+  $('#cmdCount').textContent = '本页 ' + items.length + ' 条 / 全部 ' + total + ' 条';
+  const page = Math.floor(cmdOffset / CMD_PAGE_SIZE) + 1;
+  const pages = Math.max(1, Math.ceil(total / CMD_PAGE_SIZE));
+  $('#cmdPageInfo').textContent = '第 ' + page + ' / ' + pages + ' 页';
+  $('#cmdPagePrev').disabled = cmdOffset <= 0;
+  $('#cmdPageNext').disabled = cmdOffset + CMD_PAGE_SIZE >= total;
+  $('#cmdEmpty').hidden = items.length > 0;
+  cmdExpanded.forEach(hydrateCmdDetail);
+}
+
+function renderCmdFailBanner(fail) {
+  const total = fail ? (fail.total || 0) : 0;
+  $('#cmdFailBanner').hidden = !total;
+  if (total) {
+    $('#cmdFailText').textContent = '当前 ' + $('#cmdFltProject').value +
+      ' 视野存在 ' + total + ' 条失败/过期命令（FAILED/EXPIRED）— 请检查设备状态后重发或排查队列';
+  }
+}
+
+async function refreshCommands(manual) {
+  const params = new URLSearchParams();
+  const dev = $('#cmdFltDevice').value.trim();
+  if (dev) params.set('deviceId', dev);
+  const sts = selectedStatuses();
+  if (sts.length) params.set('status', sts.join(','));
+  const cmd = $('#cmdFltCommand').value;
+  if (cmd) params.set('command', cmd);
+  /* datetime-local values are local-time; toISOString converts to the
+     ISO-8601 instant the endpoint expects (window is inclusive both ends). */
+  const from = $('#cmdFltFrom').value;
+  if (from) params.set('from', new Date(from).toISOString());
+  const to = $('#cmdFltTo').value;
+  if (to) params.set('to', new Date(to).toISOString());
+  params.set('limit', CMD_PAGE_SIZE); params.set('offset', cmdOffset);
+  try {
+    const [page, fail] = await Promise.all([
+      cmdApi('/commands?' + params.toString()),
+      /* failure banner (plan Task 9 v2.3): one cheap scoped count query */
+      cmdApi('/commands?status=FAILED,EXPIRED&limit=1').catch(() => null)
+    ]);
+    cmdPageData = page;
+    renderCmdRows();
+    renderCmdFailBanner(fail);
+    showState('commands', 'normal');
+    $('#cmdUpdated').textContent = '更新于 ' + fmtClock(new Date()) + ' · 30s 自动刷新';
+  } catch (e) {
+    showState('commands', e.message);
+    if (manual) toast('命令列表加载失败：' + e.message, true);
+  }
+}
+
+function confirmCancelCommand(c) {
+  if (!c || cmdBusy[c.commandId]) return;
+  openModal(
+    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b> · 设备 ' + c.deviceId + ' · ' + esc(c.command) + '</div>' +
+    '<div style="margin-top:6px">取消 = 删除 TB persistent RPC 队列项；删除成功（或目标已不在队列，幂等取消）即 CANCELLED。' +
+    '已投递（SENT）帧无法撤回。</div>',
+    async () => {
+      cmdBusy[c.commandId] = true; renderCmdRows();
+      try {
+        const r = await cmdApi('/commands/' + c.commandId + '/cancel', { method: 'POST' });
+        toast('命令 ' + c.commandId + ' 已取消（' + r.status + '）');
+        cmdDetailCache.delete(c.commandId); /* status changed — drop the stale detail */
+      } catch (e2) {
+        toast('取消失败：' + e2.message, true);
+      }
+      delete cmdBusy[c.commandId];
+      refreshCommands();
+    },
+    { title: '⚠ 取消在途命令', desc: '即将向 ThingsBoard 队列发起删除：', confirmText: '确认取消' });
+}
+
+function confirmResendCommand(c) {
+  if (!c || cmdBusy[c.commandId]) return;
+  openModal(
+    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b>（' + esc(c.status) + '）· 设备 ' + c.deviceId + ' · ' + esc(c.command) + '</div>' +
+    '<div style="margin-top:6px">重发 = POST 同 command + payload 的新命令（supersede 默认开启，在途旧命令自动作废；' +
+    '0x39/0x80 设备端为幂等写，重复下发无副作用）。终态旧命令不复活，审计链完整。</div>',
+    async () => {
+      cmdBusy[c.commandId] = true; renderCmdRows();
+      try {
+        /* payload echo lives on the detail projection, not the list row */
+        const detail = cmdDetailCache.get(c.commandId) || await cmdApi('/commands/' + c.commandId);
+        cmdDetailCache.set(c.commandId, detail);
+        const r = await cmdApi('/devices/' + c.deviceId + '/commands', {
+          method: 'POST',
+          body: JSON.stringify({ command: c.command, payload: detail.payload || {}, supersede: true })
+        });
+        toast('已重发：新命令 ' + r.commandId + '（' + r.status + '）');
+        cmdDetailCache.delete(c.commandId); /* old row may flip to SUPERSEDED — drop the stale detail */
+      } catch (e2) {
+        toast('重发失败：' + e2.message, true);
+      }
+      delete cmdBusy[c.commandId];
+      refreshCommands();
+    },
+    { title: '⚠ 重发命令（新建命令重试）', desc: '重试语义 = 新建命令（spec §5.1）：', confirmText: '确认重发' });
+}
+
+/* event delegation on the container: immune to the 30s poll re-render */
+$('#cmdTbody').addEventListener('click', e => {
+  const actBtn = e.target.closest('button[data-cmd-act]');
+  if (actBtn && !actBtn.disabled) {
+    e.stopPropagation();
+    const id = +actBtn.dataset.id;
+    const row = ((cmdPageData && cmdPageData.items) || []).find(c => c.commandId === id);
+    if (actBtn.dataset.cmdAct === 'cancel') confirmCancelCommand(row);
+    else if (actBtn.dataset.cmdAct === 'resend') confirmResendCommand(row);
+    return;
+  }
+  const tr = e.target.closest('tr.cmd-row');
+  if (!tr) return;
+  const id = +tr.dataset.id;
+  if (cmdExpanded.has(id)) cmdExpanded.delete(id); else cmdExpanded.add(id);
+  renderCmdRows();
+});
+
+/* failure banner jump: apply the FAILED,EXPIRED status filter */
+$('#cmdFailJump').addEventListener('click', () => {
+  setStatusChips(['FAILED', 'EXPIRED']);
+  cmdOffset = 0;
+  refreshCommands();
+});
+
+$('#cmdFltProject').addEventListener('change', () => {
+  /* new X-Project scope: expansion state and cached details do not carry over */
+  cmdOffset = 0;
+  cmdExpanded.clear();
+  cmdDetailCache.clear();
+  refreshCommands();
+});
+let cmdDevTimer = null;
+$('#cmdFltDevice').addEventListener('input', () => {
+  clearTimeout(cmdDevTimer);
+  cmdDevTimer = setTimeout(() => { cmdOffset = 0; refreshCommands(); }, 200);
+});
+$('#cmdFltCommand').addEventListener('change', () => { cmdOffset = 0; refreshCommands(); });
+['#cmdFltFrom', '#cmdFltTo'].forEach(s => $(s).addEventListener('change', () => { cmdOffset = 0; refreshCommands(); }));
+$('#cmdFltClear').addEventListener('click', () => {
+  $('#cmdFltDevice').value = '';
+  $('#cmdFltCommand').value = '';
+  $('#cmdFltFrom').value = '';
+  $('#cmdFltTo').value = '';
+  setStatusChips([]);
+  cmdOffset = 0;
+  refreshCommands();
+});
+$('#cmdPagePrev').addEventListener('click', () => { if (cmdOffset > 0) { cmdOffset = Math.max(0, cmdOffset - CMD_PAGE_SIZE); refreshCommands(); } });
+$('#cmdPageNext').addEventListener('click', () => { cmdOffset += CMD_PAGE_SIZE; refreshCommands(); });
+renderStatusChips();
+</script>
+<script>
+'use strict';
 /* ================= 接入预检 ================= */
 const CHECK_META = {
   NS_DEVICE:       { t:'① NS 设备与项目归属',   src:'NS API' },
@@ -2236,7 +2598,7 @@ setInterval(() => {
 
 /* ================= 初始化 + 30s 轮询 ================= */
 function initFromHash() {
-  const m = location.hash.match(/^#\/(dashboard|devices|preflight|governance)(?:\/([0-9a-fA-F]{16}))?/);
+  const m = location.hash.match(/^#\/(dashboard|devices|commands|preflight|governance)(?:\/([0-9a-fA-F]{16}))?/);
   const view = m ? m[1] : 'dashboard';
   switchView(view, true);
   if (view === 'preflight' && m && m[2]) {
@@ -2252,6 +2614,7 @@ setInterval(() => {
   refreshHeader();
   if (currentView === 'dashboard') refreshDashboard();
   else if (currentView === 'devices') refreshDevices();
+  else if (currentView === 'commands') refreshCommands();
   else if (currentView === 'governance') refreshGovernance();
 }, 30000);
 </script>
