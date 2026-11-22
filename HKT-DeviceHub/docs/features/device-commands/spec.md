@@ -102,7 +102,7 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
 - **排队语义（v2 修订，D4=A）**：不做 `409 COMMAND_IN_FLIGHT`——Class A 排队是常态，多命令可并发提交，由 TB persistent RPC 队列按设备顺序投递（业界实践：TB device actor / Azure C2D 每设备 FIFO / ChirpStack 设备队列，三源一致，见 [research-class-a-queuing.md](research-class-a-queuing.md)）。
 - `supersede`（默认 true）：同设备存在同 command 非终态命令时，先作废旧命令（DELETE 其 persistent RPC + 旧记录→`SUPERSEDED`）再提交新的——间隔设置业务语义=最新设置生效，避免过期配置排在后面仍被投递。传 false 则纯排队。
 - `ttlSeconds`（默认 86400=24h，上限 7d）：透传 TB persistent RPC 的 TTL；过期未投递 → `EXPIRED`（终态）。
-- 错误响应统一载体：`{"code":"<MACHINE_CODE>","message":"<english>"}`（v2 新增 code 字段；DeviceHub 无 i18n 框架，一期英文 message）。错误码枚举：`DEVICE_NOT_FOUND`(404) / `COMMAND_NOT_SUPPORTED`(422) / `DEVICE_NOT_DOWNLINK_CAPABLE`(422) / `PAYLOAD_INVALID`(422) / `COMMAND_ALREADY_DELIVERED`(409) / `COMMAND_TERMINAL`(409) / `MISSING_PROJECT_HEADER`(400)。契约详情随 plan 落 `command-api-contract.md`。
+- 错误响应统一载体：`{"code":"<MACHINE_CODE>","message":"<english>"}`（v2 新增 code 字段；DeviceHub 无 i18n 框架，一期英文 message）。错误码枚举：`DEVICE_NOT_FOUND`(404) / `COMMAND_NOT_SUPPORTED`(422) / `DEVICE_NOT_DOWNLINK_CAPABLE`(422) / `PAYLOAD_INVALID`(422) / `COMMAND_ALREADY_DELIVERED`(409) / `COMMAND_TERMINAL`(409) / `MISSING_PROJECT_HEADER`(400) / `COMMAND_QUEUE_UNAVAILABLE`(503, v3.2 补录——入队失败的既有定案处置，见 plan 处置表)。契约详情随 plan 落 `command-api-contract.md`。
 
 ## 5. 命令状态机与持久化
 
@@ -118,7 +118,7 @@ PENDING ──TB DELIVERED──▶ SENT ──ACK帧时间窗内──▶ ACKED
 ```
 - 终态不复活；重试 = 新建命令（审计链完整）。
 - 状态映射：PENDING ⊇ TB `QUEUED`；SENT = TB `DELIVERED`（persistent 专有，=模块已收到）；TB `SENT`（gateway 已发未确认）归入 PENDING 观察态不单独建态。**UNACKED 不是失败**（v2 修正，评审⑧）：固件 ACK 只代表"帧已收"，校验失败静默丢弃（F2）也会表现为 UNACKED，业务侧应以 0x39 回读为准（§5.4）。
-- ACK 确认窗口 = `sent_at + 2×max(命令前设备期望间隔, 本次 payload 设定间隔, 1800s)`，可配置。（v2.1 评审修订：基值取**新旧间隔较大者**——投递时延由设备当前（旧）上报节奏决定，仅用新值会在“改密间隔”场景提前误判 UNACKED；下限维持 60min 实际地板）
+- ACK 确认窗口 = `sent_at + 2×max(命令前设备期望间隔, 本次 payload 设定间隔, 1800s)`，可配置。（v2.1 评审修订：基值取**新旧间隔较大者**——投递时延由设备当前（旧）上报节奏决定，仅用新值会在“改密间隔”场景提前误判 UNACKED；下限维持 60min 实际地板。v3.2：第一项“命令前设备期望间隔”取**命令创建时快照列** `expected_interval_at_creation`（§5.2），不读设备当前列——ACKED 回写会改当前列，并发下窗口会漂移）
 - 取消竞态裁判（v2 新增）：cancel 的权威判定 = TB `DELETE /api/v2/rpc/persistent/{rpcId}` 的原子结果——删除成功→CANCELLED；TB 报已投递/不可删→COMMAND_ALREADY_DELIVERED。DeviceHub 不自行判断时序。
 
 ### 5.2 DDL（`V7__device_commands.sql`，v2 修正：V1~V6 已占用）
@@ -134,6 +134,7 @@ CREATE TABLE device_commands (
     tb_rpc_id      UUID,                -- ThingsBoard persistent RPC id（线上队列的事实源）
     correlation_id VARCHAR(64),         -- 审计号：下行帧 seq，供事后核对（不作匹配键，见 5.3）
     scheduled_at   TIMESTAMPTZ,         -- NULL=立即（一期预留）
+    expected_interval_at_creation BIGINT NOT NULL,  -- 命令创建时设备期望间隔快照（秒）：ACK 窗口公式第一项取值来源（v3.2）
     sent_at        TIMESTAMPTZ,         -- TB DELIVERED 时刻
     acked_at       TIMESTAMPTZ,
     failure_reason VARCHAR(256),
@@ -182,8 +183,8 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 **`NOTIFY_REQUEST` topic 契约（2026-11-22 用户批准）**：载荷 = `source`（devicehub/livestock/…）/`severity`（INFO/WARN/CRITICAL）/`recipient`/`channel-hints`（slot 列表，空=severity 默认路由）/`title`/`body`/`dedup-key`（业务去重键）；信封对齐 kernel M6 标准信封（eventId 唯一/occurredAt/serviceKey，ADR-001）。L1 DeviceHub 与 L3 各业务均可发布；L2 通知中心统一消费。
 
 **DeviceHub 侧保留（Task 10 收缩版）**：
-- `alarm_events` **V8 单表**（v3.0 的 notification_logs 归 L2）：id/source(COMMAND_TERMINAL,DEVICE_SILENT,DEVICE_SILENT_RESOLVED,INTEGRATION)/severity(INFO,WARN,CRITICAL)/device_id 可空/project/title/detail JSONB/status(SENT,AGGREGATED,SUPPRESSED)/created_at——所有告警先落库再发布（落库=审计底线+去重锚点）；
-- `AlarmEventPublisher`：RocketMQ `NOTIFY_REQUEST` 发布器，异步隔离（失败仅 WARN，永不影响命令状态机）；MQ 不可用→降级仅落库；**L2 上线前 DeviceHub 告警=落库+console 观测，无 IM 触达（可接受的过渡态，工单①主线不受阻）**；
+- `alarm_events` **V8 单表**（v3.0 的 notification_logs 归 L2）：id/source(COMMAND_TERMINAL,DEVICE_SILENT,DEVICE_SILENT_RESOLVED,INTEGRATION)/severity(INFO,WARN,CRITICAL)/device_id 可空/project/title/detail JSONB/status(PENDING,PUBLISHED,AGGREGATED,SUPPRESSED)/created_at——所有告警先落库再发布（落库=审计底线+去重锚点）；
+- `AlarmEventPublisher`：RocketMQ `NOTIFY_REQUEST` 发布器，异步隔离（失败仅 WARN，永不影响命令状态机）；MQ 不可用→降级仅落库；**L2 上线前 DeviceHub 告警=落库+console 观测，无 IM 触达（可接受的过渡态，工单①主线不受阻）**。status 语义（v3.2）：`PENDING`=落库未发布（含 MQ 降级态）、`PUBLISHED`=`NOTIFY_REQUEST` 发布成功（IM 是否触达归 L2，本侧不知晓）、`AGGREGATED`=风暴聚合归并、`SUPPRESSED`=限频压制。过渡期如需 IM 触达：123 Alertmanager 规则消费 §9 验收 18 指标→sp-monitoring 飞书链临时桥接（L2#2 上线后拆除，runbook 记拆除条件；前提=123 prometheus 已抓 DeviceHub，M0 并行核实）；
 - 设备静默监控（Task 11，原 Task 13 改号）。
 
 **通知中心与插件矩阵（v3.0 设计成果整体移交 L2 工单）**——parking 通知模块已整读核实（`platform/notification/` 18 文件约 1610 行）：`NotificationChannelProvider` SPI（channel()/enabled()/order()/deliver() 自门控）+ `NotificationChannelRegistry`（同 slot 择一+order+**失败不回退**防重复投递）+ severity→多 slot 广播（CRITICAL→全部含 @全体/WARN→IM/INFO→默认）+ notification_logs 1:N 投递审计。插件矩阵六通道（FEISHU_ROBOT/DINGTALK_ROBOT 新建；FEISHU_APP=adapter.py 能力 Java 重构；DINGTALK_WORK=parking 153 行移植含 NIX-413 坑；EMAIL=SMTP；SMS 占位）、签名 golden vector（**飞书** robot `sign=base64(HMAC_SHA256(key=timestamp+"\n"+secret, data=""))` ts **秒**；**钉钉** robot `sign=URLEncode(base64(HMAC_SHA256(key=secret, data=timestamp+"\n"+secret)))` ts **毫秒**——key/data 相反互抄必错）、限频事实（飞书 100/min code 19021、钉钉 20/min，本地聚合 10 两端安全）、`com.sun.net.httpserver` 假服务三分支测试法——**全部转入 L2 工单作设计输入，本 spec 不再重复**；下表存量地图保留作 L2 的移植素材索引：
@@ -283,8 +284,8 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿；
 13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/**终态（FAILED/EXPIRED/UNACKED）一键重发**/30s 自动刷新；内网暴露面记录进 runbook。
 14. 失败通知链路走查通过（v2.3→v3.1）：② 轮询观测终态 FAILED/EXPIRED 产生告警一条（同命令去重）、UNACKED 仅提示不告警；console `#/commands` 存在失败行时页顶横幅可见（spec §5.6）。
-15. 告警事件发布（v3.1 收缩：IM 触达归 L2）：命令转 FAILED/EXPIRED 各产生一条 alarm_events 落库行 + 一条 `NOTIFY_REQUEST` MQ 消息（载荷含 source/severity/title/body/dedup-key）；MQ 不可用时降级仅落库（日志 WARN），状态机不受影响；风暴聚合：构造 11+ 条/min 终态只产生 10 条+1 条聚合。
-16. 钉钉通道对等验证（v2.5）：同 15 的场景在钉钉机器人通过（markdown 卡片+签名；超 20 条/min 官方限频前本地聚合已生效）；双通道同开时各自收到、互不影响。
+15. 告警事件发布（v3.1 收缩：IM 触达归 L2）：命令转 FAILED/EXPIRED 各产生一条 alarm_events 落库行 + 一条 `NOTIFY_REQUEST` MQ 消息（载荷含 source/severity/title/body/dedup-key）；MQ 不可用时降级仅落库（日志 WARN，行保持 PENDING），状态机不受影响；风暴聚合：构造 11+ 条/min 终态只产生 10 条+1 条聚合（被归并行 AGGREGATED）；发布成功行 PUBLISHED（v3.2）。
+16. `NOTIFY_REQUEST` 载荷契约验收（v3.2，替代 v2.5 钉钉对等验证——通道触达随第 19 条迁 l2/svc-suite#2，DeviceHub 侧无 Notifier）：测试消费者断言消息 JSON——业务字段 source/severity/title/body/dedup-key 齐全（severity ∈ INFO/WARN/CRITICAL）+ 信封字段 eventId/occurredAt/serviceKey（对齐 kernel M6/ADR-001）；同命令多次终态不重复发布同 dedup-key；markdown 卡片/签名/@全体等通道行为由 L2#2 验收覆盖。
 17. 运维告警链路（v2.5→v3.1）：模拟单设备静默→WARN 告警+alarm_events 落库+`NOTIFY_REQUEST` 发布；恢复上行→RESOLVED；模拟全体静默/consecutive_failures≥N→CRITICAL（severity 标注，@全体由 L2 投递侧执行）；同设备 6h 内静默告警仅一条。
 18. 指标端点（v2.5）：`/actuator/prometheus` 可抓取，命令状态计数/告警发布成败/Reaper 时延指标存在且随操作递增。
 19. ~~通知中心插件架构（v3.0）~~ **已迁 L2 svc-base 工单（l2/svc-suite#2，v3.1 分层裁决）**——Registry 择一/插件矩阵/notification_logs/token 缓存/NIX-413 回归等验收条款随迁；DeviceHub 侧仅保留 alarm_events 落库+`NOTIFY_REQUEST` 发布的可观测性（见第 15/17 条）。
