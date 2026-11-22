@@ -392,9 +392,27 @@ class CommandServiceTest {
     }
 
     @Test
-    void supersedeKeepsDeliveredOldCommandUntouchedAndStillSubmitsNew() {
+    void supersedeMarksSentOldCommandLocallyWithoutQueueCall() {
         givenDevice(device());
         DeviceCommand old = inFlightRow(DeviceCommandStatus.SENT, RPC_ID);
+        when(commandRepository.findByDeviceIdAndCommandAndStatusIn(anyLong(), any(), any()))
+                .thenReturn(List.of(old));
+
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+
+        // A SENT row's frame is already out — TB DELETE is record-only and
+        // cannot un-send the delivery, so supersede marks locally (plan Task 4:
+        // in-flight PENDING/SENT are both superseded).
+        verify(queuePort, never()).cancel(any());
+        assertEquals(DeviceCommandStatus.SUPERSEDED, old.getStatus());
+        assertEquals(101L, old.getSupersededBy());
+        verify(queuePort).submit(any(Submission.class));
+    }
+
+    @Test
+    void supersedeKeepsDeliveredPendingOldCommandUntouchedAndStillSubmitsNew() {
+        givenDevice(device());
+        DeviceCommand old = inFlightRow(DeviceCommandStatus.PENDING, RPC_ID);
         when(commandRepository.findByDeviceIdAndCommandAndStatusIn(anyLong(), any(), any()))
                 .thenReturn(List.of(old));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.ALREADY_DELIVERED);
@@ -403,7 +421,7 @@ class CommandServiceTest {
         service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
 
         // The old row keeps its state (Reaper reconciles it from queue truth).
-        assertEquals(DeviceCommandStatus.SENT, old.getStatus());
+        assertEquals(DeviceCommandStatus.PENDING, old.getStatus());
         assertNull(old.getSupersededBy());
         verify(queuePort).submit(any(Submission.class));
     }
@@ -515,6 +533,24 @@ class CommandServiceTest {
         // Spec §5.1: the target is no longer in the queue — cancel semantics
         // are fulfilled; NOT_FOUND and DELETED land on the same CANCELLED.
         assertEquals(DeviceCommandStatus.CANCELLED, cancelled.getStatus());
+    }
+
+    @Test
+    void cancelSentRowIsRejected409WithoutQueueCall() {
+        givenDevice(device());
+        DeviceCommand row = inFlightRow(DeviceCommandStatus.SENT, RPC_ID);
+        when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
+
+        // spec §4 frozen contract: SENT = TB DELIVERED — the frame is already
+        // out, the verdict is local and deterministic. No TB DELETE, no state
+        // write (the Reaper drives the row to its natural terminal).
+        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK"));
+
+        assertEquals(Code.COMMAND_ALREADY_DELIVERED, e.getCode());
+        assertEquals(409, e.getHttpStatus());
+        assertEquals(DeviceCommandStatus.SENT, row.getStatus());
+        verify(queuePort, never()).cancel(any());
+        verify(commandRepository, never()).save(any());
     }
 
     @Test

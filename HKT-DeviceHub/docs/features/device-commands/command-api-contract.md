@@ -49,7 +49,7 @@
 | `COMMAND_NOT_SUPPORTED` | 422 | `command` 字符串未知，或已知但 ∉ 该设备 `capabilities.commands` 白名单 | 停止重试；检查命令名与设备能力 |
 | `DEVICE_NOT_DOWNLINK_CAPABLE` | 422 | capabilities JSON 不可解析 / `downlink` 非 true / 设备未绑定 TB 设备（无从提交） | 停止重试；走 reconcile 补能力段后再试 |
 | `PAYLOAD_INVALID` | 422 | payload 违反 schema（§4.1/§4.2）；**runMode=0 携带 slots**（§4.1 增补）；`setTimeSync` payload 非空对象；`ttlSeconds` 越界（§5.3） | 停止重试；修正请求体 |
-| `COMMAND_ALREADY_DELIVERED` | 409 | 取消时 TB 报已投递/不可删——空口窗口已占用不可撤 | 视为"命令已出，结果待回读" |
+| `COMMAND_ALREADY_DELIVERED` | 409 | 取消 **SENT** 行（本地判定，不调 TB——帧已出撤不回）；或 **PENDING** 行 TB 防御性报已投递/不可删 | 视为"命令已出，结果待回读" |
 | `COMMAND_TERMINAL` | 409 | 取消目标是终态命令（ACKED/UNACKED/FAILED/EXPIRED/CANCELLED/SUPERSEDED）；终态不复活 | 重试=POST 新命令 |
 | `MISSING_PROJECT_HEADER` | 400 | `X-Project` 头缺失或空白 | 补头重试 |
 | `COMMAND_QUEUE_UNAVAILABLE` | 503 | **创建**：TB 入队调用失败（网络/5xx）——命令行已置 `FAILED(failure_reason)`，重试=新命令；**取消**：TB DELETE 判定不可得（网络/5xx）——命令保持原状态，稍后重试取消是安全的 | 幂等重试（见 §5.4/§6.4） |
@@ -96,15 +96,16 @@ Class A 排队是常态：同设备可并发提交多条命令，按设备 FIFO 
 
 ### 5.2 supersede（默认 true）
 
-创建时若同设备同 `command` 存在非终态（PENDING/SENT）旧命令：DeviceHub 先对每条旧命令执行 TB `DELETE` 并做状态转移，**再**提交新命令（spec §7.2——这个顺序保证过期配置不会排在新配置之后投递）。旧命令的处置按 TB 原子结果：
+创建时若同设备同 `command` 存在非终态（PENDING/SENT）旧命令：旧命令处置后**再**提交新命令（spec §7.2——可删项的 DELETE 先于新提交，保证过期配置不会排在新配置之后投递）。处置矩阵：
 
-| TB DELETE 结果 | 旧命令处置 | 新命令 |
-|---|---|---|
-| 删除成功（含 TB 404，目标已不在队列） | → `SUPERSEDED`，`superseded_by` = 新命令号 | 正常提交 |
-| 已投递/不可删（ALREADY_DELIVERED） | **保持原状**（继续投递），不写 SUPERSEDED | **照常提交，不阻断** |
-| 队列侧失败（FAILED） | 保持原状，交由 Reaper 对账 | **照常提交，不阻断** |
+| 旧命令状态 | 队列侧动作 | 旧命令处置 | 新命令 |
+|---|---|---|---|
+| PENDING | TB `DELETE`，按原子结果裁决 | 删除成功（含 TB 404，目标已不在队列）→ `SUPERSEDED`，`superseded_by` = 新命令号 | 正常提交 |
+| PENDING | TB `DELETE` 报已投递/不可删（ALREADY_DELIVERED） | **保持原状**（继续投递），不写 SUPERSEDED | **照常提交，不阻断** |
+| PENDING | 队列侧失败（FAILED） | 保持原状，交由 Reaper 对账 | **照常提交，不阻断** |
+| SENT | **不调 TB（本地判定）** | → `SUPERSEDED`，`superseded_by` = 新命令号（帧已出撤不回，TB DELETE 只删记录无意义） | **照常提交**：FIFO 下新配置排后最终生效 |
 
-**ALREADY_DELIVERED 不阻断的口径**（消费方需要理解的业务后果）：旧命令已经出站无法撤回，阻断新命令既不能撤回投递也不符合调用意图。TB 按设备 FIFO，旧配置先到、新配置紧随其后；0x39/0x80 设备端为幂等写，设备最终收敛到**最新配置**——这正是 supersede"最新设置生效"的业务语义。旧命令行之后由 Reaper 按队列事实同步到其自然终态。
+**SENT 行与 ALREADY_DELIVERED 的业务后果**（消费方需要理解）：旧命令帧已出站无法撤回，阻断新命令既不能撤回投递也不符合调用意图。TB 按设备 FIFO，旧配置先到、新配置紧随其后；0x39/0x80 设备端为幂等写，设备最终收敛到**最新配置**——这正是 supersede"最新设置生效"的业务语义。PENDING 行保持原状者之后由 Reaper 按队列事实同步到其自然终态。
 
 ### 5.3 ttlSeconds
 
@@ -131,11 +132,11 @@ Class A 排队是常态：同设备可并发提交多条命令，按设备 FIFO 
 | PENDING | 删除成功 | `200`，状态 → `CANCELLED` |
 | PENDING | TB 404（rpc 已不存在：过期被清理等） | `200`，状态 → `CANCELLED`（**幂等取消**：目标已不在队列，取消语义达成——spec §5.1/plan Task 4 裁决） |
 | PENDING（尚未入队，`tb_rpc_id` 空） | 无队列项可删 | `200`，状态 → `CANCELLED`（本地直接取消） |
-| SENT | TB 报已投递/不可删 | `409 COMMAND_ALREADY_DELIVERED` |
+| SENT | **不调 TB（本地判定：帧已出，TB DELETE 撤不回投递）** | `409 COMMAND_ALREADY_DELIVERED` |
 | 终态（任意） | 不调 TB | `409 COMMAND_TERMINAL` |
 | 任意非终态 | TB 网络/5xx | `503 COMMAND_QUEUE_UNAVAILABLE`，命令**保持原状态**，重试取消安全 |
 
-**⚠ M0-2 预告（spec §5.1 已标注，②侧不要硬编码假设）**：TB 3.8.0 源码的 deleteRpc 无状态检查——对已投递（DELIVERED）的 rpc 也可能返回删除成功。若 M0 真机证实，"SENT 不可取消 → 409"的语义将按"删除成功 → CANCELLED"改写。取消的权威判定**始终是 TB DELETE 的原子结果**，DeviceHub 不自行判断时序；②侧消费取消响应时以响应里的状态字段为准，不要预设 SENT 的取消结果。
+**⚠ M0-2 残余风险（spec §5.1 已标注，范围已收窄）**：SENT 行取消已在本地判定（409，不调 TB），M0-2 对它不再构成语义改写。残余风险只剩 **PENDING 行的竞态假 CANCELLED**：行记 PENDING 但 TB 侧实际已 DELIVERED，而 TB 3.8.0 deleteRpc 无状态检查、DELETE 返回 200 → 该行被标 CANCELLED 而帧实际已投递（设备仍会执行该配置）。post-M0 可在 DELETE 前加一次 GET 状态预检消除该窗口；**当前接受此残余风险**。②侧消费取消响应时以响应里的状态字段为准。
 
 ---
 
@@ -162,7 +163,7 @@ Class A 排队是常态：同设备可并发提交多条命令，按设备 FIFO 
 
 ## 8. 查询与分页
 
-- 列表：`limit` 缺省 20；`<1` 按 1、`>100` 按 100 处理（可预期收敛，不报错）；`offset` 为行偏移（不必是 limit 的倍数）；固定 `created_at` 倒序；`status` 可选多值过滤（逗号分隔，Task 5 REST 层落地）。
+- 列表：`limit` 缺省 20；**`<1` 视为缺省 20**、`>100` 按 100 封顶处理（可预期收敛，不报错）；`offset` 为行偏移（不必是 limit 的倍数）；固定 `created_at` 倒序；`status` 可选多值过滤（逗号分隔，Task 5 REST 层落地）。
 - 响应 `total` 为过滤后总数；分页遍历用 `offset += limit`。
 - 详情含 `payload` 回显（§4.1 规范化口径）与 `tbRpcId`、`correlationId`、`failureReason`、`supersededBy`、`expectedIntervalAtCreation`、各时间戳（实体字段驼峰映射，Task 5 定形）。
 
@@ -171,7 +172,7 @@ Class A 排队是常态：同设备可并发提交多条命令，按设备 FIFO 
 ## 9. 与 spec 的映射及 M0 待定项
 
 - 本文 = spec §4 的消费侧展开 + §5.1/§5.4/§5.5/§7.2 的口径摘录；字段与语义冲突时以 `spec.md` 为最终正本并回修本文。
-- M0 待定项对本文的两处潜在影响：
-  1. **M0-2**（§6 取消语义）：已投递 rpc 的 DELETE 真机行为可能改写 SENT 取消口径；
+- M0 待定项对本文的潜在影响：
+  1. **M0-2**（§6 取消语义）：SENT 取消已本地判定（409），M0-2 的残余影响收窄为 PENDING 行竞态假 CANCELLED（post-M0 可加 GET 状态预检消除，当前接受）；
   2. **M0-1**（对②无感知）：提交响应体形状由 DeviceHub 适配器内部兼容，`tbRpcId` 字段对②恒定可用。
 - fPort 当前取设备 `capabilities.fPort`，缺省 10（D2=B）；M0 后若有定案仅影响种子值，②无感知。

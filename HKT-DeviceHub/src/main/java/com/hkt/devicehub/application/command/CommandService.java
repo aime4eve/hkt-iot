@@ -36,7 +36,8 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.SUPERSEDED;
 
 /**
  * Orchestration of downlink device commands (plan Task 4): create (validate →
- * supersede → persist → enqueue), cancel (queue-atomic ruling, spec §5.1) and
+ * supersede → persist → enqueue), cancel (local verdict for SENT rows per the
+ * frozen §4 table; TB DELETE atomic ruling for PENDING rows, spec §5.1) and
  * queries. The REST layer (Task 5) sits on top of these methods and maps the
  * returned {@link DeviceCommand} entities onto the frozen §4 response shapes.
  *
@@ -233,15 +234,18 @@ public class CommandService {
      * TB DELETE result is the authoritative judge — DeviceHub never guesses
      * the race outcome.
      *
-     * <p>Verdicts: DELETED → CANCELLED; NOT_FOUND → CANCELLED (idempotent
-     * cancel: the target is no longer in the queue — expired or purged —
-     * which is exactly the cancel semantics, spec §5.1 / plan Task 4);
-     * ALREADY_DELIVERED → 409 COMMAND_ALREADY_DELIVERED, row untouched;
-     * FAILED (queue side unreachable/5xx) → 503, row untouched and the cancel
-     * is safe to retry — the state machine must not be written on an unknown
-     * outcome. A PENDING row without {@code tbRpcId} (crash window between
-     * insert and submit) has nothing queue-side to delete and cancels
-     * locally.</p>
+     * <p>Verdicts: a SENT row answers 409 COMMAND_ALREADY_DELIVERED locally
+     * without a queue call (spec §4: the frame is already out — TB DELETE
+     * could only delete the record, never un-send it). A PENDING row is
+     * judged by the TB DELETE atomic result: DELETED → CANCELLED; NOT_FOUND →
+     * CANCELLED (idempotent cancel: the target is no longer in the queue —
+     * expired or purged — which is exactly the cancel semantics, spec §5.1 /
+     * plan Task 4); ALREADY_DELIVERED (defensive: TB reports the queued rpc
+     * delivered/irreversible) → 409, row untouched; FAILED (queue side
+     * unreachable/5xx) → 503, row untouched and the cancel is safe to retry —
+     * the state machine must not be written on an unknown outcome. A PENDING
+     * row without {@code tbRpcId} (crash window between insert and submit)
+     * has nothing queue-side to delete and cancels locally.</p>
      */
     public DeviceCommand cancel(Long commandId, String projectHeader) {
         DeviceProject project = requireProject(projectHeader);
@@ -255,6 +259,16 @@ public class CommandService {
             throw new CommandException(CommandException.Code.COMMAND_TERMINAL,
                     "command " + commandId + " is already terminal ("
                             + command.getStatus() + "); terminal states never revive — retry is a new command");
+        }
+        if (command.getStatus() == SENT) {
+            // spec §4 (frozen contract): SENT = TB DELIVERED — the frame is
+            // already out and the delivery window at the device is occupied.
+            // TB DELETE would only delete the record, never un-send the frame,
+            // so the verdict is local and deterministic: no queue call, the
+            // row untouched (the Reaper drives it to its natural terminal).
+            throw new CommandException(CommandException.Code.COMMAND_ALREADY_DELIVERED,
+                    "command " + commandId + " was already delivered; the delivery window at the device "
+                            + "is occupied and cannot be withdrawn");
         }
         if (command.getTbRpcId() == null) {
             command.setStatus(DeviceCommandStatus.CANCELLED);
@@ -317,26 +331,33 @@ public class CommandService {
     }
 
     /**
-     * Supersede one in-flight command (spec §7.2: DELETE + state transition
-     * before the new submit). ALREADY_DELIVERED and FAILED do not block the
-     * new command:
+     * Supersede one in-flight command (plan Task 4 supersedes in-flight
+     * PENDING/SENT alike; spec §7.2's DELETE-before-submit ordering applies to
+     * what can still be deleted). Verdicts:
      * <ul>
-     *   <li>ALREADY_DELIVERED — the delivery window at the device is already
-     *       occupied and cannot be withdrawn; aborting the fresh command would
-     *       not undo that delivery. With TB's per-device FIFO the new config
-     *       lands right behind the old one, and 0x39/0x80 are idempotent
-     *       device-side writes, so the device converges to the newest config —
-     *       which is precisely the supersede business intent ("latest setting
-     *       wins"). The old row keeps its state; the Reaper (Task 6) reconciles
-     *       it from queue-side truth.</li>
-     *   <li>FAILED — queue verdict unknown (transport/5xx): same don't-block
-     *       stance; the old row stays as-is for the Reaper to reconcile.</li>
+     *   <li>PENDING with a queue entry — TB DELETE adjudication: DELETED or
+     *       NOT_FOUND → SUPERSEDED + superseded_by; ALREADY_DELIVERED
+     *       (defensive: TB reports the queued rpc delivered/irreversible) and
+     *       FAILED (queue verdict unknown) leave the row untouched and do NOT
+     *       block the new command — the delivery window is already occupied
+     *       and cannot be withdrawn; with TB's per-device FIFO the fresh
+     *       config lands right behind the old one, and 0x39/0x80 are
+     *       idempotent device-side writes, so the device converges to the
+     *       newest config — which is precisely the supersede business intent
+     *       ("latest setting wins"). The row keeps its state; the Reaper
+     *       (Task 6) reconciles it from queue-side truth.</li>
+     *   <li>SENT — superseded locally WITHOUT a queue call: the frame is
+     *       already out and TB DELETE is record-only, it cannot un-send the
+     *       delivery.</li>
+     *   <li>PENDING without {@code tbRpcId} (never enqueued) — superseded
+     *       locally, nothing exists queue-side to delete.</li>
      * </ul>
-     * A PENDING row without {@code tbRpcId} (never enqueued) is superseded
-     * locally — nothing exists queue-side to delete.
      */
     private void supersede(DeviceCommand old, Long newCommandId) {
-        if (old.getTbRpcId() != null) {
+        // Only a PENDING row with a queue entry goes through the TB DELETE
+        // adjudication — a successfully deleted entry can no longer
+        // surprise-deliver a stale config behind the fresh one.
+        if (old.getStatus() != SENT && old.getTbRpcId() != null) {
             CancelResult result = downlinkQueuePort.cancel(old.getTbRpcId());
             if (result == CancelResult.ALREADY_DELIVERED || result == CancelResult.FAILED) {
                 log.warn("[Commands] supersede of command {} (rpc {}) left the queue entry in place: {} "
@@ -347,6 +368,9 @@ public class CommandService {
             // DELETED or NOT_FOUND: the rpc is out of the queue (NOT_FOUND =
             // already gone — expired/purged; the supersede semantics are met).
         }
+        // A SENT old command is superseded locally: its frame is already out
+        // and TB DELETE is record-only — it cannot un-send the delivery.
+        // Same for a PENDING row without tbRpcId: nothing exists queue-side.
         old.setStatus(SUPERSEDED);
         old.setSupersededBy(newCommandId);
         commandRepository.save(old);
