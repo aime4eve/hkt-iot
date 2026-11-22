@@ -120,9 +120,6 @@ public class CommandReaper {
      */
     static final Duration ZOMBIE_REQUEUE_AFTER = Duration.ofMinutes(2);
 
-    /** Window factor of the spec §5.1 formula: 2×max(three terms). */
-    static final long WINDOW_FACTOR = 2;
-
     /** device_commands.failure_reason column width (V7, spec §5.2). */
     private static final int FAILURE_REASON_MAX = 256;
 
@@ -252,68 +249,17 @@ public class CommandReaper {
                     row.getId());
             return;
         }
-        OptionalLong window = ackWindowSeconds(row);
+        OptionalLong window = AckWindows.ackWindowSeconds(row, objectMapper, properties,
+                log, "[CommandReaper]", "UNACKED judgment skipped");
         if (window.isEmpty()) {
             t.skipped++;
-            return; // reason already WARN-logged inside ackWindowSeconds
+            return; // reason already WARN-logged inside AckWindows.ackWindowSeconds
         }
         // Strictly after the deadline (ruling: now > sent_at + window).
         if (clock.instant().isAfter(sentAt.plusSeconds(window.getAsLong()))) {
             row.setStatus(UNACKED);
             commandRepository.save(row);
             t.unacked++;
-        }
-    }
-
-    /**
-     * ACK window in seconds: {@code 2×max(snapshot, configured, floor)}
-     * (spec §5.1, plan §2b P1 ruling). The configured term exists only for
-     * setReportConfig rows and is parsed from the payload canonical JSON —
-     * an empty result means "skip this row, do not judge".
-     */
-    private OptionalLong ackWindowSeconds(DeviceCommand row) {
-        long configured = 0L;
-        String command = row.getCommand();
-        if (CommandType.SET_REPORT_CONFIG.wireName().equals(command)) {
-            OptionalLong idle = configuredIdleSeconds(row);
-            if (idle.isEmpty()) {
-                return OptionalLong.empty();
-            }
-            configured = idle.getAsLong();
-        } else if (!CommandType.SET_TIME_SYNC.wireName().equals(command)) {
-            log.warn("[CommandReaper] command {}: unknown command '{}' — UNACKED judgment skipped",
-                    row.getId(), command);
-            return OptionalLong.empty();
-        }
-        long floor = properties.getAckWindowFloorSeconds();
-        long snapshot = row.getExpectedIntervalAtCreation();
-        return OptionalLong.of(WINDOW_FACTOR * Math.max(snapshot, Math.max(configured, floor)));
-    }
-
-    /**
-     * Parses {@code idleReportIntervalMinutes} from the payload canonical
-     * JSON into seconds. Anything not a trustworthy platform-valid value
-     * (unparseable JSON, missing field, out of the 10–1440 platform range —
-     * create() validated it, so a deviation means data drift) yields empty:
-     * the judgment is skipped instead of risking an early UNACKED.
-     */
-    private OptionalLong configuredIdleSeconds(DeviceCommand row) {
-        try {
-            JsonNode idle = objectMapper.readTree(row.getPayload()).path("idleReportIntervalMinutes");
-            if (idle.canConvertToInt()) {
-                int minutes = idle.asInt();
-                if (minutes >= ReportConfigPayload.MIN_INTERVAL_MINUTES
-                        && minutes <= ReportConfigPayload.MAX_INTERVAL_MINUTES) {
-                    return OptionalLong.of(minutes * 60L);
-                }
-            }
-            log.warn("[CommandReaper] command {}: payload idleReportIntervalMinutes missing/out of range "
-                    + "({}) — UNACKED judgment skipped", row.getId(), row.getPayload());
-            return OptionalLong.empty();
-        } catch (Exception e) {
-            log.warn("[CommandReaper] command {}: payload not parseable ({}) — UNACKED judgment skipped",
-                    row.getId(), summarize(e));
-            return OptionalLong.empty();
         }
     }
 

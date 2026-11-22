@@ -1,6 +1,5 @@
 package com.hkt.devicehub.application.command;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hkt.devicehub.application.TelemetryFrame;
 import com.hkt.devicehub.domain.model.DeviceCommand;
@@ -52,8 +51,9 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.SENT;
  * device's SENT row with the greatest sent_at; only when
  * {@code T − sent_at ≤ ACK window} does the row go ACKED. The window is the
  * Task 6 formula {@code 2×max(expected_interval_at_creation, configured
- * idle×60, floor)} — {@code CommandReaper.ackWindowSeconds} is the Task 6
- * twin of the private {@link #ackWindowSeconds}; keep the two in sync so a
+ * idle×60, floor)} — implemented once in {@link AckWindows}, the single
+ * source shared with the Reaper's UNACKED judgment (Task 7 review ruling
+ * 2026-11-22: consistency by construction, not by mirrored javadocs), so a
  * row is ACK-eligible exactly while the Reaper would still hold it SENT.
  * Outside the window or with no SENT row the frame is ignored with a single
  * INFO line (device-originated 0xFF frames, late ACKs beyond terminal).
@@ -170,9 +170,10 @@ public class AckMatcher {
             log.warn("[AckMatcher] command {}: SENT row without sent_at — ACK match skipped", candidate.getId());
             return;
         }
-        OptionalLong window = ackWindowSeconds(candidate);
+        OptionalLong window = AckWindows.ackWindowSeconds(candidate, objectMapper, properties,
+                log, "[AckMatcher]", "ACK match skipped");
         if (window.isEmpty()) {
-            return; // reason already WARN-logged inside ackWindowSeconds
+            return; // reason already WARN-logged inside AckWindows.ackWindowSeconds
         }
         Duration elapsed = Duration.between(candidate.getSentAt(), ackTime);
         if (elapsed.isNegative() || elapsed.compareTo(Duration.ofSeconds(window.getAsLong())) > 0) {
@@ -196,61 +197,6 @@ public class AckMatcher {
     }
 
     /**
-     * ACK window in seconds: {@code 2×max(snapshot, configured, floor)}
-     * (spec §5.1, plan §2b P1 ruling). Mirrors
-     * {@code CommandReaper.ackWindowSeconds} in semantics — keep the two in
-     * sync. The configured term exists only for setReportConfig rows and an
-     * empty result means "skip this row" — the same no-misjudgment rule as
-     * the Reaper's UNACKED judgment.
-     */
-    private OptionalLong ackWindowSeconds(DeviceCommand row) {
-        long configured = 0L;
-        String command = row.getCommand();
-        if (CommandType.SET_REPORT_CONFIG.wireName().equals(command)) {
-            OptionalLong idle = configuredIdleSeconds(row);
-            if (idle.isEmpty()) {
-                return OptionalLong.empty();
-            }
-            configured = idle.getAsLong();
-        } else if (!CommandType.SET_TIME_SYNC.wireName().equals(command)) {
-            log.warn("[AckMatcher] command {}: unknown command '{}' — ACK match skipped",
-                    row.getId(), command);
-            return OptionalLong.empty();
-        }
-        long floor = properties.getAckWindowFloorSeconds();
-        long snapshot = row.getExpectedIntervalAtCreation();
-        return OptionalLong.of(CommandReaper.WINDOW_FACTOR * Math.max(snapshot, Math.max(configured, floor)));
-    }
-
-    /**
-     * Parses {@code idleReportIntervalMinutes} from the payload canonical
-     * JSON into seconds — same trust rules as
-     * {@code CommandReaper.configuredIdleSeconds} (keep the two in sync):
-     * anything not a trustworthy platform-valid value (unparseable JSON,
-     * missing field, out of the 10–1440 platform range) yields empty and
-     * skips the row instead of guessing.
-     */
-    private OptionalLong configuredIdleSeconds(DeviceCommand row) {
-        try {
-            JsonNode idle = objectMapper.readTree(row.getPayload()).path("idleReportIntervalMinutes");
-            if (idle.canConvertToInt()) {
-                int minutes = idle.asInt();
-                if (minutes >= ReportConfigPayload.MIN_INTERVAL_MINUTES
-                        && minutes <= ReportConfigPayload.MAX_INTERVAL_MINUTES) {
-                    return OptionalLong.of(minutes * 60L);
-                }
-            }
-            log.warn("[AckMatcher] command {}: payload idleReportIntervalMinutes missing/out of range ({}) — skipped",
-                    row.getId(), row.getPayload());
-            return OptionalLong.empty();
-        } catch (Exception e) {
-            log.warn("[AckMatcher] command {}: payload not parseable ({}) — ACK match skipped",
-                    row.getId(), e.toString());
-            return OptionalLong.empty();
-        }
-    }
-
-    /**
      * spec §5.5 write-back, executed at the ACKED transition site (the hook
      * promised in the {@link CommandReaper} class javadoc): only
      * setReportConfig rows write
@@ -264,7 +210,8 @@ public class AckMatcher {
             if (!CommandType.SET_REPORT_CONFIG.wireName().equals(row.getCommand())) {
                 return; // setTimeSync ACKED: zero write-back
             }
-            OptionalLong idle = configuredIdleSeconds(row);
+            OptionalLong idle = AckWindows.configuredIdleSeconds(row, objectMapper, log,
+                    "[AckMatcher]", "write-back skipped");
             if (idle.isEmpty()) {
                 return; // trust rule already WARN-logged — never guess a value
             }
