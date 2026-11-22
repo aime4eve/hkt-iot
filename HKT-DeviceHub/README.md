@@ -1,6 +1,6 @@
 # HKT-DeviceHub
 
-共享设备接入微服务：统一对接 ThingsBoard（TB）的**设备注册**与**上行遥测采集**，将规范化帧通过 RocketMQ 投递给下游业务项目（智慧畜牧 / 智慧停车）。二期预留**下行命令（TB server-side RPC）+ 设备调度**扩展点（本期仅占位，见 `docs/roadmap-commands.md`）。
+共享设备接入微服务：统一对接 ThingsBoard（TB）的**设备注册**与**上行遥测采集**，将规范化帧通过 RocketMQ 投递给下游业务项目（智慧畜牧 / 智慧停车）。下行命令通道一期已落地（见下方「下行命令」节）；原「设备调度」扩展点由 TB persistent RPC 队列承担（背景见 `docs/roadmap-commands.md`）。
 
 ## 架构（文字版）
 
@@ -129,7 +129,10 @@ TB_ENABLED=false ./mvnw spring-boot:run
 | POST | `/api/v1/disposals/{id}/approve-callback?approved=` | mock 钉钉回调：通过→PROCESSING，驳回→PENDING_ASSIGN |
 | POST | `/api/v1/disposals/{id}/mark-handled` | PROCESSING→OBSERVING（观察截止=now+2×周期） |
 | POST | `/api/v1/disposals/{id}/decommission` | 停用（body.reason 必填）：任意未关闭态→DECOMMISSIONED，设备转 DECOMMISSIONED |
-| ANY | `/api/v1/devices/{id}/commands/**` | 二期占位，一律 501 |
+| POST | `/api/v1/devices/{deviceId}/commands` | 创建并排队下行命令（X-Project 守卫，跨项目/不存在统一 404） |
+| GET | `/api/v1/devices/{deviceId}/commands` | 设备命令列表（status/limit/offset 过滤，created_at 倒序） |
+| GET | `/api/v1/commands/{commandId}` | 命令详情（payload 规范化回显） |
+| POST | `/api/v1/commands/{commandId}/cancel` | 取消（PENDING 可撤含幂等取消；SENT/终态 409） |
 | GET | `/actuator/health` `/actuator/prometheus` | 健康与指标 |
 | GET | `/swagger-ui.html` | OpenAPI UI |
 
@@ -157,6 +160,17 @@ TB_ENABLED=false ./mvnw spring-boot:run
 
 摘要：topic `DEVICEHUB_TELEMETRY_FRAME`，tag=项目（LIVESTOCK/PARKING），key=frameId，payload=`TelemetryFrame` JSON。完整字段表与乱序/重复语义见 `docs/telemetry-event-contract.md`。**消费方必须幂等、按 frameId 去重。**
 
-## 二期扩展（下行命令 + 调度）
+## 下行命令（工单①）
 
-仅占位：`TbClient.sendRpcOneWay/TwoWay` 已封装但未暴露；`CommandController` 一律 501。设计要点（RPC 下行路径、Class A 窗口、命令状态机、`device_commands` 表、`application/command` 与 `application/scheduling` 包）见 `docs/roadmap-commands.md`。
+DeviceHub 面向 LoRaWAN Class A 设备的异步下行命令通道（一期：`setReportConfig` 0x39 / `setTimeSync` 0x80）：受理 → TB persistent RPC 排队 → 状态跟踪（PENDING/SENT/ACKED/UNACKED/FAILED/EXPIRED/CANCELLED/SUPERSEDED）→ 取消/supersede。**对消费方冻结的契约正本（错误码、payload schema、取消与排队语义）：[`docs/features/device-commands/command-api-contract.md`](docs/features/device-commands/command-api-contract.md)。**
+
+- **能力校验**：设备 `capabilities` 需含 downlink 段（spec §6）；dev 种子设备及其 TB 关联步骤见 runbook §9；
+- **开关配置**（`devicehub.commands.*`，均有默认值，env 可覆盖）：
+  - `devicehub.commands.reaper.enabled`（默认 true）+ `interval-ms`（30s）：TB 状态同步、TTL→EXPIRED、ACK 窗口→UNACKED、僵尸重投、ACKED 回写间隔纠偏；
+  - `devicehub.commands.ack-matching.enabled`（**默认 false**）：ACK 帧图案匹配，M0 定案 ACK 可达性后再开；
+  - `devicehub.commands.ack-window-floor-seconds`（默认 1800）：ACK 确认窗口地板项（窗口 = 2×max(创建时快照间隔, 新设定间隔, 地板)）；
+- **运维**：种子设备关联、部署后冒烟 curl、springdoc 快照核对、M0 真机六步骤、Reaper 停摆拨测、过渡期 IM 桥接与回滚 → [`docs/runbook-device-commands.md`](docs/runbook-device-commands.md) §9–§15。
+
+## 二期扩展（历史背景）
+
+一期已落地（见「下行命令」节）；原 roadmap 的「调度模块」设计已取消——排队/重试/重启恢复由 TB persistent RPC 队列承担（spec §7，D4=A 裁决）。设计沿革见 `docs/roadmap-commands.md`。
