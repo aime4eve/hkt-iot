@@ -176,6 +176,18 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 - **一期拉模式**：② 的轮询即通知触发源，零新链路（App 发起的命令本就在轮询三态，终态瞬间即告警）。
 - **推模式预留不作一期**：新 MQ topic（如 `DEVICEHUB_COMMAND_STATUS`）属 Topic 契约变更，受根 AGENTS.md 约束须用户单独裁决；控制台/API 发起的命令（无 ② 轮询会话）一期由 console 徽标兜底观测。
 
+**飞书群机器人通知（v2.4 增补，m00923 用户裁决，① 侧 ops 通道）**——两仓均无既有飞书集成，本期新建最小闭环：
+
+- **触发**：状态机进入终态 FAILED / EXPIRED 时（与 ② 告警同集合；UNACKED 不通知）。转换触发=每命令天然只发一次，无需去重表。
+- **覆盖定位**：弥补拉模式缺口——控制台/API/重发 originate 的命令没有 ② 轮询会话，ops 经飞书即时感知；App 发起命令的牧工侧告警仍走 ②/③。
+- **配置**（`application.yml`，Nacos/环境变量注入，webhook URL 属凭据**不落仓库**）：
+  - `command.notify.feishu.enabled`（默认 **false**）
+  - `command.notify.feishu.webhook-url`（完整 hook URL，SaaS/私有化部署天然兼容）
+  - `command.notify.feishu.sign-secret`（可选，签名机器人；timestamp+sign=HMAC-SHA256→base64）
+  - `command.notify.feishu.max-per-minute`（默认 10；超出聚合为一条汇总，防网关断链恢复后批量 EXPIRED 刷屏）
+- **隔离**：异步单线程发送；通知失败仅 WARN 日志，**永不影响命令状态机**；正文含 project/设备 EUI/命令类型/payload 摘要/failure_reason/correlation_id/时间。
+- **API 事实**：POST hook URL，`{"msg_type":"text","content":{"text":"..."}}`。
+
 - 读：`GET /api/v1/devices/{id}`（既有设备查询端点）回显该列 + `capabilities`；livestock 的"每台设备当前间隔"展示以此为准，**不解析遥测流**；
 - 写：DeviceHub 在 `setReportConfig` 达到 ACKED（或 supersede 链末端命令 ACKED）时回写 `idleReportIntervalMinutes×60`；UNACKED 时不回写（结果未知，旧值更可信）；
 - 存量设备：注册/ reconcile 时不动该列（NULL=未知，前端显示"—"）；首个成功命令后自然填充。
@@ -249,6 +261,7 @@ DeviceHub **不直接触达终端用户**（无推送渠道、无用户体系）
 12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿；
 13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/**终态（FAILED/EXPIRED/UNACKED）一键重发**/30s 自动刷新；内网暴露面记录进 runbook。
 14. 失败通知链路走查通过（v2.3）：② 轮询观测终态 FAILED/EXPIRED 产生告警一条（同命令去重）、UNACKED 仅提示不告警；console `#/commands` 存在失败行时页顶横幅可见（spec §5.6）。
+15. 飞书通知（v2.4）：`enabled=true` + webhook 配置后，命令转 FAILED/EXPIRED 各收到一条飞书消息（正文含设备/命令/failure_reason/correlation_id）；`enabled=false`（默认）时零外呼；构造 11+ 条/min 终态只产生 10 条+1 条聚合；通知通道故障不影响状态机（日志 WARN 验证）。
 
 ## 10. 风险与开放点
 
