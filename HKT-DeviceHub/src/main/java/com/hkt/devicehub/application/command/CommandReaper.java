@@ -293,6 +293,11 @@ public class CommandReaper {
                 row.setStatus(FAILED);
                 row.setFailureReason(truncate("zombie requeue failed: " + summarize(e)));
                 commandRepository.save(row);
+                // Plan Task 10 (review fix): this inline FAILED is a terminal
+                // transition too — same COMMAND_TERMINAL alarm semantics as
+                // the toFailed verdicts (failures swallowed inside the
+                // publisher, the sweep loop is unaffected).
+                alarmEventPublisher.onCommandTerminal(row);
                 log.warn("[CommandReaper] command {} (device {}): zombie requeue failed, row FAILED",
                         row.getId(), row.getDeviceId());
             }

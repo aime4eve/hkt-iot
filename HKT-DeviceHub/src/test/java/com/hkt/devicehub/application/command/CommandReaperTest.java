@@ -547,6 +547,12 @@ class CommandReaperTest {
         assertTrue(zombie.getFailureReason().startsWith("zombie requeue failed:"));
         assertNull(zombie.getTbRpcId());
         verify(commandRepository).save(zombie);
+        // Task 10 review fix: the inline FAILED fires the COMMAND_TERMINAL
+        // alarm exactly like the toFailed verdicts (spec §5.6 event matrix).
+        ArgumentCaptor<DeviceCommand> alarmed = ArgumentCaptor.forClass(DeviceCommand.class);
+        verify(alarmEventPublisher).onCommandTerminal(alarmed.capture());
+        assertEquals(DeviceCommandStatus.FAILED, alarmed.getValue().getStatus());
+        assertTrue(alarmed.getValue().getFailureReason().startsWith("zombie requeue failed:"));
     }
 
     @Test
