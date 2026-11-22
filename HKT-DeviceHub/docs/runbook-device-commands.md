@@ -77,8 +77,10 @@ V1 才带 `/api/plugins` 前缀）。
 }
 ```
 
-状态映射到本模块（spec §5.1 已定，Task 6 Reaper 落地）：TB `QUEUED`→PENDING；TB `DELIVERED`→SENT；
-TB `SENT`（gateway 已发未确认）→ 归入 PENDING 观察态；TB `FAILED`→FAILED；TB `TIMEOUT`/`EXPIRED`→EXPIRED；
+状态映射到本模块（spec §5.1 已定，Task 6 Reaper 已落地 1fb064e5）：TB `QUEUED`→PENDING；
+TB `DELIVERED`→SENT（sent_at=观测时刻——Rpc schema 无投递时间戳）；TB `SENT`（gateway 已发未确认）→ 归入 PENDING 观察态；
+TB `FAILED`/`TIMEOUT`/`DELETED`/`NOT_FOUND`→FAILED（failure_reason 区分原因：tb rpc failed / tb rpc timeout / tb rpc deleted / tb rpc not found；NOT_FOUND=GET 404，已清除或 supersede 崩溃窗）；
+TB `EXPIRED`→EXPIRED（Task 6 裁决 1fb064e5：TIMEOUT=投递重试耗尽属真失败，取代本节 Task 3 时代预裁定）；
 TB `SUCCESSFUL`→（本模块 oneway 不产生，出现时按 SENT 处理并在 runbook 记录）。
 
 ## 5. 错误体形状（实测两种，解析必须两者兼容）
