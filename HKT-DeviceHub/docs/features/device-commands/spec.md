@@ -23,7 +23,7 @@
 - capabilities 下行能力校验（§6）；
 - 队列与投递=ThingsBoard persistent RPC（§7，D4=A 裁决：排队作为 DeviceHub 通用能力下沉，不自建调度队列）；
 - 命令编码器：`setTimeSync`(0x80)、`setReportConfig`(0x39)（帧格式 §8）；
-- 命令监管视图（v2.2 增补）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消，消费 §4 既有 REST，不新建后端端点。
+- 命令监管视图（v2.2 增补）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消/**终态一键重发（POST 同 payload 新命令，§5.1"重试=新建命令"语义）**，消费 §4 既有 REST，不新建后端端点；不做终态后自动补发（v2.2 定案：ACK 匹配未启用期间窗口到期≠失败，自动补发放大空口下发，Class A 空口/电池/duty 不允许）。
 
 **范围外**：
 - 设备端固件改动（D5 裁决：本期零固件改动；固件侧问题另立 [firmware-optimization-requirements.md](firmware-optimization-requirements.md)）；
@@ -233,7 +233,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 10. 编码器对 §8 两命令的组包有字节级断言单测（含 12B/0-based 月/runMode=0 置零三处 v2 修正点）；
 11. Reaper 状态同步与窗口判定单测（含 TB API 故障时的降级：不同步不误判）；
 12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿；
-13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/30s 自动刷新；内网暴露面记录进 runbook。
+13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/**终态（FAILED/EXPIRED/UNACKED）一键重发**/30s 自动刷新；内网暴露面记录进 runbook。
 
 ## 10. 风险与开放点
 
