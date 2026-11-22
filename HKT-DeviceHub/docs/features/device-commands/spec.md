@@ -94,7 +94,7 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
   {"runMode": 1,
    "idleReportIntervalMinutes": 30,          // 10~1440
    "slots": [                                 // runMode=1 时必填，1~2 项
-     {"start":"06:00","end":"20:00","intervalMinutes":5},   // interval 10~1440；start!=end；两时段（跨午夜展开后）不得重叠
+     {"start":"06:00","end":"20:00","intervalMinutes":30},  // interval 10~1440；start!=end；两时段（跨午夜展开后）不得重叠
      {"start":"20:00","end":"06:00","intervalMinutes":60}   // 可省略：单时段时平台复制到槽2（同值槽不重复触发，固件 else-if 实据）
    ]}
   ```
