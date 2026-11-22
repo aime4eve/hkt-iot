@@ -76,8 +76,9 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.UNACKED;
  *       setTimeSync re-encodes with the current server time, which is the
  *       semantics of a time sync and the original encoded time was never
  *       persisted), seq = the original {@code correlation_id} so the audit
- *       chain stays intact, params = {"fPort","dataHex","confirmed"} exactly
- *       as Task 4 create, {@code expirationTime} = now + 86400 s — the
+ *       chain stays intact, params = {"payload": "<full frame hex>"} (M0 v31
+ *       RawDownlink contract) exactly as Task 4 create, {@code
+ *       expirationTime} = now + 86400 s — the
  *       original ttlSeconds is not persisted, so the re-submit RESETS the TTL
  *       semantics (accepted ruling; worst case the fresh entry lives another
  *       24 h). Success → tb_rpc_id set, row stays PENDING. ANY failure
@@ -355,11 +356,12 @@ public class CommandReaper {
 
     /**
      * Re-submits one zombie row once. The rebuilt submission matches the
-     * Task 4 create() shape exactly: method {@code downlink}, params
-     * {"fPort","dataHex","confirmed"} with fPort re-read from the device
-     * capabilities, seq = the original correlation_id. expirationTime is
-     * now + the 24 h default — the original ttlSeconds was never persisted,
-     * so the re-submit resets the TTL semantics (class javadoc).
+     * Task 4 create() shape exactly: method {@code RawDownlink} with params
+     * {"payload": "<full frame hex>"} (M0 rule-chain v31 contract — fPort/
+     * confirmed are hardcoded by the rule chain, never sent), seq = the
+     * original correlation_id. expirationTime is now + the 24 h default —
+     * the original ttlSeconds was never persisted, so the re-submit resets
+     * the TTL semantics (class javadoc).
      */
     private void requeueZombie(DeviceCommand row) throws JsonProcessingException {
         RegisteredDevice device = deviceRepository.findById(row.getDeviceId())
@@ -371,9 +373,7 @@ public class CommandReaper {
         int seq = parseAuditSeq(row);
         byte[] frame = buildFrame(row, seq);
         ObjectNode params = objectMapper.createObjectNode();
-        params.put("fPort", resolveFPort(device));
-        params.put("dataHex", toHex(frame));
-        params.put("confirmed", true);
+        params.put("payload", toHex(frame));
         ObjectNode additionalInfo = objectMapper.createObjectNode();
         additionalInfo.put("correlationId", String.valueOf(seq));
         UUID rpcId = queuePort.submit(new Submission(
@@ -405,20 +405,6 @@ public class CommandReaper {
                     objectMapper.readValue(row.getPayload(), ReportConfigPayload.class));
             case SET_TIME_SYNC -> downlinkEncoder.encodeSetTimeSync(seq);
         };
-    }
-
-    /**
-     * fPort from the device capabilities (absent → D2=B default 10), same
-     * semantics as create(); unparseable capabilities → requeue failure.
-     */
-    private int resolveFPort(RegisteredDevice device) {
-        try {
-            String caps = device.getCapabilities();
-            JsonNode node = objectMapper.readTree(caps == null || caps.isBlank() ? "{}" : caps);
-            return node.path("fPort").asInt(CommandService.DEFAULT_F_PORT);
-        } catch (Exception e) {
-            throw new IllegalStateException("device capabilities not parseable: " + summarize(e));
-        }
     }
 
     // ------------------------------------------------------------- helpers

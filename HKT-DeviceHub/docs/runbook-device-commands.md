@@ -57,8 +57,8 @@ V1 才带 `/api/plugins` 前缀）。
 
 | 字段 | 必填 | 正本语义 |
 |---|---|---|
-| `method` | 是 | RPC 方法名（本模块固定 `downlink`，M0 定案） |
-| `params` | 是 | JSON 参数（OC connector 侧 `{"fPort","dataHex","confirmed"}` 等放这里） |
+| `method` | 是 | RPC 方法名（本模块固定 **`RawDownlink`**——规则链 v31 直通条目；`downlink` 不在编码器 `CmdCodecEnum` 内，payload 会被静默丢弃，M0-3 实证） |
+| `params` | 是 | JSON 参数（本模块固定 `{"payload":"<完整帧 hex>"}`——完整下行帧由 DeviceHub 编码；fPort=10/confirmed=true 由规则链「构建OC请求参数」节点硬编码，**不经 RPC 传**） |
 | `persistent` | 否（默认 false） | **true = persistent RPC（入 DB 队列、离线补发）** |
 | `timeout` | 否（默认 10000，最小 5000） | lightweight 处理超时 ms；persistent 提交路径基本无感 |
 | `expirationTime` | 否 | **epoch 毫秒绝对时刻，覆盖 timeout**——TTL 的正本载体 |

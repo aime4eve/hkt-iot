@@ -315,13 +315,13 @@ class CommandServiceTest {
         verify(queuePort).submit(submissions.capture());
         Submission submission = submissions.getValue();
         assertEquals(TB_ID.toString(), submission.tbDeviceId());
-        assertEquals("downlink", submission.method());
-        assertTrue(submission.params().toString().contains("\"fPort\":10"));
-        assertTrue(submission.params().toString().contains("\"confirmed\":true"));
+        assertEquals("RawDownlink", submission.method());
+        // M0 rule-chain v31 contract: the full frame rides in params.payload;
+        // fPort/confirmed are hardcoded by the rule chain and never sent.
         // Golden frame for seq 0, runMode 1, idle 30, slot 06:00-20:00/30
         // (single slot replicated into slot 2 by the encoder).
         assertTrue(submission.params().toString()
-                .contains("\"dataHex\":\"686B7401003901001E06001400001E06001400001E\""));
+                .contains("\"payload\":\"686B7401003901001E06001400001E06001400001E\""));
         assertTrue(submission.additionalInfo().toString().contains("\"correlationId\":\"0\""));
         // Default TTL 86400 → absolute epoch-ms expirationTime.
         assertEquals(NOW.toEpochMilli() + CommandService.DEFAULT_TTL_SECONDS * 1000L,
@@ -347,7 +347,7 @@ class CommandServiceTest {
         verify(queuePort).submit(submissions.capture());
         // Golden 0x80 frame for seq 0 at the pinned clock (2026-01-06 04:15:30 UTC+8).
         assertTrue(submissions.getValue().params().toString()
-                .contains("\"dataHex\":\"686B740100801A0006040F1E\""));
+                .contains("\"payload\":\"686B740100801A0006040F1E\""));
         assertEquals(NOW.toEpochMilli() + 3600_000L, submissions.getValue().expirationTimeMs());
         assertEquals(RPC_ID, created.getTbRpcId());
     }

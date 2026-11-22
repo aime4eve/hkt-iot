@@ -8,6 +8,7 @@
 >
 > **v2 修订记录**（2026-11-21）：依两个独立评审子智能体（协议/固件面 + 系统设计面）共 15+ 项事实修正重写；D4 裁决落定排队架构=方案A；与 roadmap-commands.md 的偏离清单见 §10.2。v1 见 MR !1。
 > **v2.1 修订记录**（2026-11-22）：吸收外部评审 10 项（ACK 窗口公式补旧间隔项、runMode=0 置零范围=双时段槽 12B、§9.9 Testcontainers→dev 冒烟）。
+**v3.5 修订记录**（2026-11-23）：M0 真机定案回写——§7.2 提交契约改 `RawDownlink`+`params.payload`（规则链 v31 直通，fPort/confirmed 硬编码不再传）；§6 fPort 降为信息性字段；§5.3 ACK 归属改 FIFO-最旧（见 §5.3 修订注）。
 > **v2.2 修订记录**（2026-11-22）：用户裁决补齐命令监管缺口——§1 范围内新增 console `#/commands` 监管视图；§5.2 删除 v1 残留 ALTER（间隔列 V3 已建）；§9 增验收第 13 条。
 > **v3.4 修订记录**（2026-11-22）：用户追裁决 Task 9 选 A 案——推翻「console 不新建后端端点」约束（与"全局命令列表"目标互斥），§4 表新增运维只读端点 `GET /api/v1/commands` 一行（**标注 console/ops only，工单②不消费，command-api-contract 不动**）；§1 监管视图描述同步改写。
 
@@ -62,7 +63,7 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
 
 **步骤**（预计 1 小时内完成）：
 1. `capabilities` 写入 `{"downlink":true,"deviceClass":"A","fPort":10,"commands":["setTimeSync","setReportConfig"]}`；
-2. 经 DeviceHub 内部冒烟通道（`@SpringBootTest` 集成测试或 dev 临时运维端点）提交 persistent oneway RPC：`POST /api/rpc/oneway/{tbDeviceId}`，body `{"method":"downlink","params":{"fPort":10,"dataHex":"…","confirmed":true},"persistent":true,"expirationTime":<now+TTL 的 epoch 毫秒>}`（Task 3 探测正本 2026-11-22，runbook §3：路径与字段名已实测钉死，无 ttlMs 字段）——**method/params 命名即 M0 要定案的第一个契约点**，以 OC connector 实际配置为准；
+2. 经 DeviceHub 内部冒烟通道（`@SpringBootTest` 集成测试或 dev 临时运维端点）提交 persistent oneway RPC：`POST /api/rpc/oneway/{tbDeviceId}`，body `{"method":"RawDownlink","params":{"payload":"<完整帧 hex>"},"persistent":true,"expirationTime":<now+TTL 的 epoch 毫秒>}`（**v3.5 M0 定案**：探测期 `method:"downlink"` 各形状全部被规则链编码器丢 payload——M0-3 实证；现行契约见 §7.2）；
 3. 0x80 下行帧（**12 字节**，v2 修正：原 13B 有误）：`68 6B 74 01 <seq> 80 YY MM DD HH MM SS`（bit0=1 请求 ACK；**MM 为 0-based 0~11**，`communicate.c:402 tm_mon` 直入——按日历月编码设备日期会快一个月）；
 4. 等设备下次上行（默认周期 30min，首次投递后利用 0x80 即时上报特性连发）观察证据点：
    - a. TB persistent RPC 状态流转（QUEUED→…；`GET /api/rpc/persistent/{rpcId}`——Task 3 探测正本 2026-11-22，runbook §3）；
@@ -225,7 +226,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 ```
 - `downlink` 缺失或 false → 422 `DEVICE_NOT_DOWNLINK_CAPABLE`；
 - `command` ∉ `commands` → 422 `COMMAND_NOT_SUPPORTED`；
-- `fPort` 缺省默认 10（D2=B 裁决，M0 定案后写种子）；
+- `fPort` 为**信息性字段**（v3.5 M0 定案：规则链「构建OC请求参数」硬编码 fPort 10，DeviceHub 不再读取/下发；D2=B 的 10 与硬编码一致）；
 - `deviceClass` 仅信息性（当前全系 Class A），为未来 Class C 预留调度语义；
 - 存量设备 capabilities 多为 `'{}'`：reconcile 流程（既有）按设备类型模板补全 downlink 段，不手工刷库（v2 补充）。
 
@@ -237,7 +238,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 
 ### 7.2 DeviceHub 提交与取消
 
-- 提交：`TbClient` 补 `POST /api/rpc/oneway/{tbDeviceId}`，body `{"method":"downlink","params":{"fPort":N,"dataHex":"…","confirmed":true},"persistent":true,"expirationTime":<创建时刻+TTL 的 epoch 毫秒>}`（Task 3 探测正本 2026-11-22，runbook §3：persistent 为 body 布尔字段；**无 ttlMs 字段**，TTL 用 expirationTime 表达；timeout/retries/additionalInfo 可选）。**用 oneway 而非 twoway**：设备 ACK 是原始上行帧，OC connector 是否将其回填为 RPC response 是黑盒；ACK 识别走 DeviceHub 遥测通道（§5.3）。M0 顺带实测 twoway 行为，若 connector 能回填 response，未来可升级精确关联；
+- 提交：`TbClient` 补 `POST /api/rpc/oneway/{tbDeviceId}`，body `{"method":"RawDownlink","params":{"payload":"<完整帧 hex>"},"persistent":true,"expirationTime":<创建时刻+TTL 的 epoch 毫秒>}`（**v3.5 M0 定案 2026-11-23**：共用规则链编码器只认 `CmdCodecEnum` 枚举内 method，`downlink` 的 payload 被静默丢弃（TB 秒级 SUCCESSFUL 但 NS 不入队）；v31 已加 `RawDownlink` 直通条目，fPort/confirmed 由规则链「构建OC请求参数」节点硬编码 10/true，**不再经 RPC 传**；persistent 为 body 布尔字段，**无 ttlMs 字段**，TTL 用 expirationTime 表达）。**用 oneway 而非 twoway**：设备 ACK 是原始上行帧，OC connector 是否将其回填为 RPC response 是黑盒；ACK 识别走 DeviceHub 遥测通道（§5.3）。M0 顺带实测 twoway 行为，若 connector 能回填 response，未来可升级精确关联；
 - 取消：`DELETE /api/rpc/persistent/{rpcId}`（§5.1 竞态裁判；Task 3 探测正本 2026-11-22，runbook §3）；
 - supersede：对每条被作废命令执行上述 DELETE + 状态转移，再提交新命令；
 - 投递失败重试由 TB 侧承担（`ACTORS_RPC_MAX_RETRIES` 默认 5，超时 30s——TB 全局配置**不改**，避免影响同实例其他业务）；耗尽→FAILED；

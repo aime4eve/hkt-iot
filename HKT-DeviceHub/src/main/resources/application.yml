@@ -49,7 +49,7 @@ devicehub:
     mapping-backup-dir: ${TB_MAPPING_BACKUP_DIR:data/oc-backups}
   ns:
     enabled: ${NS_ENABLED:false}
-    base-url: ${NS_BASE_URL:http://172.17.201.15:8080}
+    base-url: ${NS_BASE_URL:http://172.17.201.15}
     username: ${NS_USERNAME:}
     password: ${NS_PASSWORD:}
     org-id: ${NS_ORG_ID:1}

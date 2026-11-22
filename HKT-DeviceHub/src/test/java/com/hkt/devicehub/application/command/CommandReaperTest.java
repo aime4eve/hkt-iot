@@ -28,6 +28,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -507,14 +508,14 @@ class CommandReaperTest {
         ArgumentCaptor<Submission> captor = ArgumentCaptor.forClass(Submission.class);
         verify(queuePort).submit(captor.capture());
         Submission submission = captor.getValue();
-        assertEquals("downlink", submission.method());
-        assertEquals(10, submission.params().path("fPort").asInt());
-        assertTrue(submission.params().path("confirmed").asBoolean());
+        assertEquals("RawDownlink", submission.method());
+        assertFalse(submission.params().has("fPort"));
+        assertFalse(submission.params().has("confirmed"));
         ReportConfigPayload payload = new ReportConfigPayload(1, 30,
                 List.of(new ReportConfigPayload.Slot("06:00", "20:00", 30)));
         String expectedHex = HexFormat.of().withUpperCase()
                 .formatHex(encoder.encodeSetReportConfig(42, payload));
-        assertEquals(expectedHex, submission.params().path("dataHex").asText());
+        assertEquals(expectedHex, submission.params().path("payload").asText());
         assertEquals("42", submission.additionalInfo().path("correlationId").asText());
         // TTL semantics reset: now + the 24 h default (original ttl unpersisted).
         assertEquals(NOW.plusSeconds(86_400).toEpochMilli(), submission.expirationTimeMs());
@@ -539,7 +540,7 @@ class CommandReaperTest {
         verify(queuePort).submit(captor.capture());
         String expectedHex = HexFormat.of().withUpperCase()
                 .formatHex(encoder.encodeSetTimeSync(7));
-        assertEquals(expectedHex, captor.getValue().params().path("dataHex").asText());
+        assertEquals(expectedHex, captor.getValue().params().path("payload").asText());
         assertEquals("7", captor.getValue().additionalInfo().path("correlationId").asText());
     }
 
@@ -613,7 +614,7 @@ class CommandReaperTest {
     }
 
     @Test
-    void zombieFallsBackToDefaultFPortWhenCapsOmitIt() {
+    void zombieRequeueSendsPayloadOnlyIgnoringCapabilitiesFPort() {
         DeviceCommand zombie = baseRow("setTimeSync", "{}");
         zombie.setStatus(DeviceCommandStatus.PENDING);
         zombie.setTbRpcId(null);
@@ -626,7 +627,11 @@ class CommandReaperTest {
 
         ArgumentCaptor<Submission> captor = ArgumentCaptor.forClass(Submission.class);
         verify(queuePort).submit(captor.capture());
-        assertEquals(10, captor.getValue().params().path("fPort").asInt()); // D2=B default
+        // M0 rule-chain v31 contract: fPort/confirmed are hardcoded by the
+        // rule chain — capabilities.fPort is informational and never sent.
+        assertFalse(captor.getValue().params().has("fPort"));
+        assertFalse(captor.getValue().params().has("confirmed"));
+        assertTrue(captor.getValue().params().path("payload").asText().startsWith("686B74"));
     }
 
     @Test

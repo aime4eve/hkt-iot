@@ -64,8 +64,8 @@ class TbDownlinkQueueAdapterTest {
     }
 
     private Submission submission() throws Exception {
-        return new Submission(DEVICE_ID, "downlink",
-                mapper.readTree("{\"fPort\":10,\"dataHex\":\"686B740001FFFF\",\"confirmed\":false}"),
+        return new Submission(DEVICE_ID, "RawDownlink",
+                mapper.readTree("{\"payload\":\"686B740001FFFF\"}"),
                 1700000000000L, 2, mapper.readTree("{\"correlationId\":\"CMD-1\"}"));
     }
 
@@ -85,8 +85,8 @@ class TbDownlinkQueueAdapterTest {
 
         assertTrue(url.getValue().endsWith("/api/rpc/oneway/" + DEVICE_ID));
         String body = entity.getValue().getBody().toString();
-        assertTrue(body.contains("\"method\":\"downlink\""));
-        assertTrue(body.contains("\"params\":{\"fPort\":10,\"dataHex\":\"686B740001FFFF\",\"confirmed\":false}"));
+        assertTrue(body.contains("\"method\":\"RawDownlink\""));
+        assertTrue(body.contains("\"params\":{\"payload\":\"686B740001FFFF\"}"));
         assertTrue(body.contains("\"persistent\":true"));
         assertTrue(body.contains("\"expirationTime\":1700000000000"));
         assertTrue(body.contains("\"retries\":2"));
@@ -99,7 +99,7 @@ class TbDownlinkQueueAdapterTest {
     void parsesBareUuidSubmitBodyAndOmitsNullOptionalFields() throws Exception {
         when(rest.exchange(anyString(), any(HttpMethod.class), any(HttpEntity.class), eq(String.class)))
                 .thenReturn(ResponseEntity.ok(RPC_ID.toString()));
-        Submission minimal = new Submission(DEVICE_ID, "downlink",
+        Submission minimal = new Submission(DEVICE_ID, "RawDownlink",
                 mapper.readTree("{}"), 1700000000000L, null, null);
 
         UUID rpcId = adapter.submit(minimal);

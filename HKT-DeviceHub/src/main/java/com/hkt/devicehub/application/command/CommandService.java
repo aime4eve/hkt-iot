@@ -78,17 +78,18 @@ public class CommandService {
     private static final int FAILURE_REASON_MAX = 256;
 
     /**
-     * TB RPC method name for OC-connector downlinks (runbook §2, M0 定案).
+     * TB RPC method name for OC-connector downlinks. M0 (2026-11-23, rule
+     * chain v31) proved the shared rule-chain encoder only recognizes its own
+     * {@code CmdCodecEnum} methods — {@code "downlink"} had its payload
+     * silently dropped (NS never enqueued, TB still flipped SUCCESSFUL).
+     * {@code RawDownlink} is the v31 passthrough entry: the full pre-encoded
+     * frame hex rides in {@code params.payload}; fPort/confirmed are
+     * hardcoded (10 / true) by the rule-chain "构建OC请求参数" node, so they
+     * are NOT sent here.
      * Package-visible: the Task 6 Reaper zombie re-submit must build
      * submissions identical in shape to {@link #create}.
      */
-    static final String DOWNLINK_METHOD = "downlink";
-
-    /**
-     * capabilities.fPort default when absent (D2=B ruling, spec §6).
-     * Package-visible: shared with the Task 6 Reaper zombie re-submit.
-     */
-    static final int DEFAULT_F_PORT = 10;
+    static final String DOWNLINK_METHOD = "RawDownlink";
 
     /**
      * One constant 404 message for every guard failure on this module —
@@ -227,10 +228,11 @@ public class CommandService {
         byte[] frame = type == CommandType.SET_REPORT_CONFIG
                 ? downlinkEncoder.encodeSetReportConfig(seq, reportPayload)
                 : downlinkEncoder.encodeSetTimeSync(seq);
+        // M0 rule-chain contract (v31 RawDownlink passthrough): the full
+        // frame rides in params.payload; fPort/confirmed are hardcoded by
+        // the rule chain (10/true) and must NOT be sent here.
         ObjectNode params = objectMapper.createObjectNode();
-        params.put("fPort", caps.fPort());
-        params.put("dataHex", toHex(frame));
-        params.put("confirmed", true);
+        params.put("payload", toHex(frame));
         ObjectNode additionalInfo = objectMapper.createObjectNode();
         additionalInfo.put("correlationId", String.valueOf(seq));
 
@@ -488,15 +490,14 @@ public class CommandService {
             if (whitelist.isArray()) {
                 whitelist.forEach(n -> commands.add(n.asText()));
             }
-            int fPort = caps.path("fPort").asInt(DEFAULT_F_PORT);
-            return new DeviceCaps(downlink, commands, fPort);
+            return new DeviceCaps(downlink, commands);
         } catch (Exception e) {
             throw new CommandException(CommandException.Code.DEVICE_NOT_DOWNLINK_CAPABLE,
                     "device capabilities are not parseable; downlink state unknown");
         }
     }
 
-    private record DeviceCaps(boolean downlink, Set<String> commands, int fPort) {}
+    private record DeviceCaps(boolean downlink, Set<String> commands) {}
 
     private static long resolveTtlSeconds(Integer ttlSeconds) {
         long ttl = ttlSeconds == null ? DEFAULT_TTL_SECONDS : ttlSeconds;
