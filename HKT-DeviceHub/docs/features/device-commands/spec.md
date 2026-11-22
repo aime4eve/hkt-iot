@@ -7,6 +7,8 @@
 > - **实现产出**（关闭时补）：
 >
 > **v2 修订记录**（2026-11-21）：依两个独立评审子智能体（协议/固件面 + 系统设计面）共 15+ 项事实修正重写；D4 裁决落定排队架构=方案A；与 roadmap-commands.md 的偏离清单见 §10.2。v1 见 MR !1。
+> **v2.1 修订记录**（2026-11-22）：吸收外部评审 10 项（ACK 窗口公式补旧间隔项、runMode=0 置零范围=双时段槽 12B、§9.9 Testcontainers→dev 冒烟）。
+> **v2.2 修订记录**（2026-11-22）：用户裁决补齐命令监管缺口——§1 范围内新增 console `#/commands` 监管视图；§5.2 删除 v1 残留 ALTER（间隔列 V3 已建）；§9 增验收第 13 条。
 
 ## 1. 目标与范围
 
@@ -20,7 +22,8 @@
 - `device_commands` 持久化与业务状态机（§5）；
 - capabilities 下行能力校验（§6）；
 - 队列与投递=ThingsBoard persistent RPC（§7，D4=A 裁决：排队作为 DeviceHub 通用能力下沉，不自建调度队列）；
-- 命令编码器：`setTimeSync`(0x80)、`setReportConfig`(0x39)（帧格式 §8）。
+- 命令编码器：`setTimeSync`(0x80)、`setReportConfig`(0x39)（帧格式 §8）；
+- 命令监管视图（v2.2 增补）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消，消费 §4 既有 REST，不新建后端端点。
 
 **范围外**：
 - 设备端固件改动（D5 裁决：本期零固件改动；固件侧问题另立 [firmware-optimization-requirements.md](firmware-optimization-requirements.md)）；
@@ -140,11 +143,10 @@ CREATE TABLE device_commands (
 );
 CREATE INDEX idx_device_commands_device ON device_commands (device_id, created_at DESC);
 CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
-
--- "当前上报间隔"的权威源（v2 新增，统一 spec 30min / application.yml 60s / V3 迁移 3600s 三口径分歧）
-ALTER TABLE registered_devices ADD COLUMN expected_report_interval_seconds INT;
 ```
 无每设备唯一活跃索引（v2 删除：排队语义下同设备可多条在途，串行投递由 TB actor 保证）。
+
+"当前上报间隔"权威源=registered_devices.expected_report_interval_seconds，**该列 V3 已建**（`INT NOT NULL DEFAULT 3600`，v2.2 删除本节 v1 残留的 ALTER 语句——见 plan P-1）；ACKED 时由 Reaper 回写纠偏（§5.5）。
 
 ### 5.3 ACK 识别（弱关联，固件实据限定）
 
@@ -230,7 +232,8 @@ ALTER TABLE registered_devices ADD COLUMN expected_report_interval_seconds INT;
 9. `V7__device_commands.sql` 经 dev compose 全新库冒烟跑通（Flyway V1→V7 全序列应用成功；v2.1 评审修订：仓内无 Testcontainers 依赖，验收口径以 plan P-2 为准——单测 mock + dev 冒烟）；
 10. 编码器对 §8 两命令的组包有字节级断言单测（含 12B/0-based 月/runMode=0 置零三处 v2 修正点）；
 11. Reaper 状态同步与窗口判定单测（含 TB API 故障时的降级：不同步不误判）；
-12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿。
+12. `./mvnw verify` 通过；MR 经 /approve 合并，CI 绿；
+13. console `#/commands` 监管页走查通过（v2.2）：列表分页/筛选（设备、project、状态、命令类型、时间窗）/行展开详情（payload、tb_rpc_id、correlation_id、failure_reason、时间戳）/在途命令可取消/30s 自动刷新；内网暴露面记录进 runbook。
 
 ## 10. 风险与开放点
 

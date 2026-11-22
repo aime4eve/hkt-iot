@@ -4,13 +4,13 @@
 > 议题：l1/hkt-iot #1（Closes）← l3/smart-livestock #22（需求源）
 > 状态：**待用户批准** —— 批准后进入编码（工作区改码契约：agent 设计的流程未经用户批准不得写码，2026-09-05 裁决）
 > 分级：grade::major / type::feature
-> 修订记录：v2（2026-11-22）吸收外部评审（2 P1 + 4 P2 + 4 P3），处置表见 §2b
+> 修订记录：v2（2026-11-22）吸收外部评审（2 P1 + 4 P2 + 4 P3），处置表见 §2b；v3（2026-11-22）用户裁决"补齐命令监管界面缺口，不拖延"——增 Task 9 console 监管页，DDL 口径与 spec §5.2 golden 对齐（预留 scheduled_at 保留、failure_reason VARCHAR(256)、spec 删除 P-1 残留 ALTER）
 
 ---
 
 ## 1. 目标与范围
 
-**做**：DeviceHub 命令模块一期落地——`setReportConfig`（0x39）与 `setTimeSync`（0x80）两条下行命令的受理、排队（TB persistent RPC）、状态跟踪、回读确认；`expected_report_interval_seconds` 权威化。对应 spec §2 链路、§4 契约、§5 状态机、§7 排队架构（D4=A）。
+**做**：DeviceHub 命令模块一期落地——`setReportConfig`（0x39）与 `setTimeSync`（0x80）两条下行命令的受理、排队（TB persistent RPC）、状态跟踪、回读确认；`expected_report_interval_seconds` 权威化；**命令监管视图（console `#/commands`，v3 用户裁决增补）**。对应 spec §2 链路、§4 契约、§5 状态机、§7 排队架构（D4=A）、§1 范围内末行。
 
 **不做**（工单②③及后续）：
 - livestock server 的 DeviceHubClient 扩展与业务编排（工单②）
@@ -36,14 +36,14 @@
 | TB API 路径/字段名（`/api/v2/rpc/*`、`ttlMs`）按文档编码可能 404 | P2 | Task 3 **首步=对 3.105 实测**：探测 v2 RPC API 可用性 + 从实例 swagger/openapi 抓请求体字段正本（`ttlMs`/`expirationTime` 争议由 swagger 定案）；若实例版本无 v2 persistent → 记录版本门槛，升级 TB 或走 NS 备选（Port 接口不变）。M0 定案标注保留 |
 | spec §9.9 Testcontainers 验收 vs plan P-2 | P2 | spec §9.9 已出 errata（v2.1）：dev compose 全新库冒烟替代 |
 | 入队失败契约缺口（202 返回值 / NULL 僵尸 PENDING） | P2 | **定案**：① TB 入队调用失败（网络/5xx）→ 落库行置 `FAILED(failure_reason)`，HTTP 返回 `503 COMMAND_QUEUE_UNAVAILABLE`，客户端重试即新命令（FAILED 终态不复活）；② 落库后入队前 crash 留 `tb_rpc_id IS NULL` 的 PENDING → Reaper 对创建超过 2min 且 tb_rpc_id 为 NULL 的行**重投一次**（0x39/0x80 设备端均为幂等写，重投安全），再败→FAILED。写入 Task 4/6 |
-| plan Task 2 列清单 vs spec §5.2 DDL 漂移 | P2 | **DDL golden source = spec §5.2**；Task 2 不再复述列清单，仅追加 `failure_reason VARCHAR(512)`；不引入 `scheduled_at`（本期无未来定时）/`expired_at`（TTL 由 TB 侧承担，Reaper 以 sent_at+窗口判定） |
+| plan Task 2 列清单 vs spec §5.2 DDL 漂移 | P2 | **DDL golden source = spec §5.2 原样**（含预留 `scheduled_at` NULL 列、`failure_reason VARCHAR(256)`，v3 对齐：不再"追加/删除"任何列）；spec §5.2 中 v1 残留的 `ALTER TABLE … ADD expected_report_interval_seconds` 已删（v2.2，P-1） |
 | "既有 15 测试" 数字不准 | P3 | 已改 18 类/约 140 用例（§2 P-2） |
 | 0x39 有效写入同样立即触发一次上报（gps_stamp=Timestamp） | P3 | 写入 runbook/M0 观测要点（对验证反而利好：改完很快看到回读帧） |
 | cancel 遇 TB 404（rpc 已 EXPIRED/DELETED）未定义 | P3 | **定案：404→CANCELLED（幂等取消）**——目标已不在队列，取消语义达成；写入 Task 4 |
 | "AGENTS.md §3" 引用在 hkt-iot 仓指向不明 | P3 | 改引"工作区改码契约（2026-09-05 用户裁决）"（本文件头） |
 | MR 描述应附工单完成结果清单（11-21 裁决） | P3 | 本 MR 描述已补；后续实现 MR 沿用 |
 
-## 3. 任务拆解（Task 0–8，串行推进）
+## 3. 任务拆解（Task 0–9，串行推进）
 
 > 执行模式（用户裁决 2026-09-29）：子智能体逐 Task 串行实施 → 每个 Task 过本 Task 验证步骤 → 主智能体评审（对照 spec/plan/lessons-learned）→ 评审意见先评估再修复 → 复核通过才进下一 Task。全部完成后主智能体做端到端验证（§6）。
 
@@ -51,13 +51,14 @@
 |---|---|---|---|
 | **0 基线** | 分支 `feature/device-commands`；本地 `./mvnw verify` 基线绿；读 V1–V6 确认无表名/列名冲突 | 无代码 | `./mvnw verify` exit 0 |
 | **1 编码器与 payload 校验** | 0x39/0x80 下行帧编码（spec §8 v2.1：0x80=12B、MM 0-based 0~11；0x39=21B、**runMode=0 时双时段槽 12 字节置零、type/runMode/idle 保留真实值**）+ payload JSON schema 校验（§4：runMode 0/1、idle 10–1440、slots ≤2、start≠end、不重叠、单槽复制到槽2） | `application/command/CommandType.java`、`ReportConfigPayload.java`（record+校验）、`DownlinkEncoder.java` | 新增 `DownlinkEncoderTest`（字节级 golden vectors：合法全矩阵 + **非法用例**（idle=0/>1440、runMode=0 置零后帧快照、0-based 月、跨午夜槽））+ `ReportConfigPayloadTest`；`./mvnw verify` |
-| **2 持久层** | V7 迁移：**DDL 以 spec §5.2 为 golden source**（tb_rpc_id UUID / correlation_id 审计号 / superseded_by 自引用 / status 八态 CHECK），追加 `failure_reason VARCHAR(512)`；不引入 scheduled_at/expired_at | `db/migration/V7__device_commands.sql`、`domain/model/DeviceCommand.java`、`domain/model/DeviceCommandStatus.java`（八态）、`domain/repository/DeviceCommandRepository.java` | 编译过 + repository 行为 mock 单测；**JSONB 列实体必带 `columnDefinition="jsonb"`**（CI 守护协议 §4 静态对账） |
+| **2 持久层** | V7 迁移：**DDL 以 spec §5.2 为 golden source 原样落地**（tb_rpc_id UUID / correlation_id 审计号 / 预留 scheduled_at NULL / failure_reason VARCHAR(256) / superseded_by 自引用 / status 八态 CHECK），**不改 registered_devices**（间隔列 V3 已建，P-1） | `db/migration/V7__device_commands.sql`、`domain/model/DeviceCommand.java`、`domain/model/DeviceCommandStatus.java`（八态）、`domain/repository/DeviceCommandRepository.java` | 编译过 + repository 行为 mock 单测；**JSONB 列实体必带 `columnDefinition="jsonb"`**（CI 守护协议 §4 静态对账） |
 | **3 TB 队列适配** | **首步=对 3.105 实测**：探测 `/api/v2/rpc/*` persistent 可用性 + 从实例 swagger 抓请求体字段正本（定 `ttlMs` vs `expirationTime` 等）；随后实现三操作（提交 persistent oneway / 查状态 / DELETE 取消）；Port/Adapter 隔离 NS 备选位 | `application/command/DownlinkQueuePort.java`、`infrastructure/thingsboard/TbDownlinkQueueAdapter.java`（复用 TbClient 的 RestTemplate/认证） | 探测记录（实例版本+可用端点+字段名）写入 `docs/runbook-device-commands.md`；`TbDownlinkQueueAdapterTest`（对齐 `TbClientWriteTelemetryTest` mock HTTP 风格：提交/查询/取消/**404**/超时分类） |
 | **4 编排服务** | CommandService：X-Project 守卫（不符→404 DEVICE_NOT_FOUND）→ 设备存在+capabilities.downlink 校验 → payload 校验 → supersede（在途 PENDING/SENT 作废，默认开）→ **先落库 PENDING 再入队**；入队失败→行置 FAILED(failure_reason)+返回 503 COMMAND_QUEUE_UNAVAILABLE；取消（TB DELETE 原子结果裁决：删成功→CANCELLED；**TB 404→CANCELLED（幂等）**；已投递不可删→409 COMMAND_ALREADY_DELIVERED）；查询（详情/列表，limit 默认 20 上限 100） | `application/command/CommandService.java`、`application/command/CommandException.java`（code 七枚） | `CommandServiceTest`（守卫/校验拒绝/supersede/**入队失败 503+FAILED**/取消三分支含 404 幂等/分页上限 mock 全路径） |
 | **5 REST 层** | CommandController 实装替换 501：POST 创建 / GET 列表 / GET 详情 / POST 取消；错误载体统一 `{code,message}`（GlobalExceptionHandler 扩展，保持既有 {status,error,message} 字段并**增列 code**） | `interfaces/CommandController.java`（改）、`interfaces/dto/`（CommandResponse/ListResponse/CancelResponse）、`interfaces/GlobalExceptionHandler.java`（改） | `./mvnw verify` + springdoc 端点快照人工核对（/swagger-ui） |
 | **6 Reaper** | 30s 轮询：PENDING→TB 查询（QUEUED 保持/DELIVERED→SENT）/ TTL 到期→EXPIRED / SENT 超过 ACK 窗口（**v2.1：`2×max(命令前期望, 新设定, 1800s)`**）→UNACKED；**僵尸清扫：tb_rpc_id NULL 且创建>2min → 重投一次，再败→FAILED**；ACKED 时回写 expected_report_interval_seconds | `application/command/CommandReaper.java` + `infrastructure/config/` 开关属性 | `CommandReaperTest`（时钟注入 mock：状态迁移矩阵八态 + 僵尸重投 + 窗口公式边界用例全覆盖） |
 | **7 ACK 识别（flag off）** | TelemetryFrameDispatcher 挂点：时间窗内匹配 ACK 图案（`68 6B 74 00 ?? FF FF`）→置 ACKED；**默认关闭** `devicehub.commands.ack-matching.enabled=false`（M0 未定）；off 时窗口到期一律 UNACKED | `application/command/AckMatcher.java`、`application/TelemetryFrameDispatcher.java`（挂点） | `AckMatcherTest`（图案/时间窗边界；dispatcher 挂点的单测） |
 | **8 种子+文档** | dev 种子：1 台测试 TRACKER capabilities downlink 段（`{"downlink":true,"deviceClass":"A","fPort":10,"commands":["setReportConfig","setTimeSync"]}`，fPort=10 为 D2 默认，M0 后定案）；runbook：M0 六步骤操作+**0x39 写入即触发一次上报（观测利好）**+备选 MQTT 抓帧+回滚；README 命令节 | `db/migration/V8__seed_command_caps.sql`（或并入 V7，实现时定）、`docs/runbook-device-commands.md`、`README.md`（改） | `./mvnw verify`；本地起 dev compose 冒烟（flyway 迁移通过=V7/V8 应用成功） |
+| **9 命令监管页（v3 用户裁决增补）** | console SPA 增 `#/commands` 视图：全局命令列表（分页）+筛选（设备/project/状态/命令类型/时间窗）+行展开详情（payload JSON、tb_rpc_id、correlation_id、failure_reason、各时间戳）+八态徽标（复用既有设计令牌：ACKED=--ok / UNACKED·EXPIRED=--warn / FAILED=--danger / PENDING·SENT=--accent / CANCELLED·SUPERSEDED=--text-dim）+在途命令取消（确认弹层→POST cancel）+30s 自动刷新；**纯消费 §4 既有 REST，不新建后端端点** | `src/main/resources/static/console/index.html`（改，单文件 SPA 内加视图+hash 路由；ConsoleWebConfig 无需动） | 浏览器走查（列表渲染/筛选组合/行展开/取消流/自动刷新）对照 spec §9 第 13 条；`./mvnw verify`；内网暴露面记入 runbook |
 
 ## 4. M0 并行轨（不阻塞编码，阻塞上线启用）
 
@@ -84,8 +85,9 @@ M0 清单见 spec §3（六步骤：persistent RPC 真机走通 / ACK dataHex �
 1. `./mvnw verify` 全绿（既有 18 类测试 + 新增全部）
 2. dev compose 起服务：Flyway V7/V8 应用成功，swagger 四端点可见
 3. 冒烟 curl（dev 种子设备）：POST setReportConfig → 202/命令号；GET 列表/详情；POST 取消；越权 X-Project → 404
-4. MR：分支→MR（Closes #1，描述附完成结果清单）→ 非作者 /approve → mr-gates 绿 → merge
-5. M0 排期提醒用户（上线启用 ACK 匹配与 fPort 定案依赖它）
+4. console `#/commands` 监管页浏览器走查（spec §9 第 13 条：列表/筛选/详情/取消/自动刷新）
+5. MR：分支→MR（Closes #1，描述附完成结果清单）→ 非作者 /approve → mr-gates 绿 → merge
+6. M0 排期提醒用户（上线启用 ACK 匹配与 fPort 定案依赖它）
 
 ## 7. 提交规范
 
