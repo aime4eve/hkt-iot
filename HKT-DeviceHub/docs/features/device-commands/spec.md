@@ -156,7 +156,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 
 固件 ACK 帧 `68 6B 74 00 <packSyncNumber++> FF FF` **不携带命令标识**（`communicate.c:302-320`，第 5 字节是设备自己的上行计数，非下行 seq；且 ACK 在 TLV 校验**之前**发送——ACK=帧已收≠配置通过校验）。因此：
 - DeviceHub 的 SENT→ACKED = **设备维度 + 时间窗 + 帧图案** `68 6B 74 00 ?? FF FF` 匹配该设备遥测流中的 0xFF 帧。`correlation_id`（下行 seq）仅作审计留痕，不作匹配键（v2 修正：原"下行 seq 弱关联"按固件实据不成立）；
-- 归属规则：窗口内多条 SENT 命令时，ACK 归属**最近 DELIVERED** 的一条；`supersede` 默认 true 使同 command 同时至多一条在途，弱关联退化为可靠；跨 command 并发在途（setTimeSync+setReportConfig）是已知精度损失，固件 F3（ACK 回显命令标识）修复后升级为精确关联；
+- 归属规则（**v3.5 修订，MR-4 评审 B3 裁决 2026-11-23**）：窗口内多条 SENT 命令时，ACK 归属 **sent_at 最早**的一条（FIFO-最旧——TB device actor 与 NS 队列均按设备 FIFO，开窗后首个 ACK 属于更早的帧；"最近 DELIVERED" 会把旧帧的 ACK 错归给新行=假 ACKED+误回写）；同一 ACK 帧 WS+REST 双投递按 frameId 去重只处理一次；ACK 帧固定 7 字节（M0 实证 `686B7400F4FFFF`），非 7 字节不匹配；`supersede` 默认 true 使同 command 同时至多一条在途，弱关联退化为可靠；跨 command 并发在途（setTimeSync+setReportConfig）是已知精度损失，固件 F3（ACK 回显命令标识）修复后升级为精确关联；
 - ACK 帧可达性前提 = M0 证据点 c（§3）：ACK 以 dataHex 进遥测通道。若 M0 判定不可达：ACKED/UNACKED 状态降级为"仅 PENDING/SENT + TB DELIVERED"，生效确认完全依赖回读（业务侧），并在 runbook-downlink.md 记录。
 
 ### 5.4 职责边界（不变，重申）

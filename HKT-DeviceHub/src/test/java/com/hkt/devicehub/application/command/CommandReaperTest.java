@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -94,6 +95,10 @@ class CommandReaperTest {
         when(commandRepository.findByStatusIn(anyCollection())).thenReturn(List.of());
         when(commandRepository.findByStatusAndTbRpcIdIsNullAndCreatedAtBefore(any(), any(Instant.class)))
                 .thenReturn(List.of());
+        // B1: the UNACKED judgment is a CAS — default win (1); the race test
+        // overrides to 0 for "the matcher ACKED mid-scan".
+        when(commandRepository.casTransitionToUnacked(anyLong(), any(Instant.class))).thenReturn(1);
+        when(commandRepository.findByStatusAndCommand(any(), any())).thenReturn(List.of());
         when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device(CAPS)));
     }
 
@@ -334,8 +339,10 @@ class CommandReaperTest {
 
         reaper.reap();
 
-        assertEquals(DeviceCommandStatus.UNACKED, rowAt(0).getStatus());
-        verify(commandRepository).save(rowAt(0));
+        // B1: the transition is the CAS UPDATE itself — the in-memory row is
+        // a detached snapshot and is NOT mutated by the Reaper anymore.
+        verify(commandRepository).casTransitionToUnacked(eq(rowAt(0).getId()), any(Instant.class));
+        verify(commandRepository, never()).save(rowAt(0));
     }
 
     @Test
@@ -354,7 +361,7 @@ class CommandReaperTest {
 
         reaper.reap();
 
-        assertEquals(DeviceCommandStatus.UNACKED, inFlightRows.get(0).getStatus());
+        verify(commandRepository).casTransitionToUnacked(eq(inFlightRows.get(0).getId()), any(Instant.class));
     }
 
     @Test
@@ -373,7 +380,7 @@ class CommandReaperTest {
 
         reaper.reap();
 
-        assertEquals(DeviceCommandStatus.UNACKED, inFlightRows.get(0).getStatus());
+        verify(commandRepository).casTransitionToUnacked(eq(inFlightRows.get(0).getId()), any(Instant.class));
     }
 
     @Test
@@ -411,7 +418,59 @@ class CommandReaperTest {
 
         reaper.reap();
 
-        assertEquals(DeviceCommandStatus.UNACKED, row.getStatus());
+        verify(commandRepository).casTransitionToUnacked(eq(row.getId()), any(Instant.class));
+    }
+
+    @Test
+    void unackedJudgmentStandsDownWhenMatcherAckedMidScan() {
+        // B1 race: the AckMatcher transitions the row to ACKED while this
+        // scan is in flight — the CAS returns 0 and the Reaper must neither
+        // save the stale snapshot nor count the transition.
+        DeviceCommand row = sentRow(NOW.minusSeconds(14_401), 7200, reportPayloadJson(30));
+        row.setId(103L);
+        givenInFlight(row);
+        when(commandRepository.casTransitionToUnacked(anyLong(), any(Instant.class))).thenReturn(0);
+
+        reaper.reap();
+
+        verify(commandRepository).casTransitionToUnacked(eq(103L), any(Instant.class));
+        verify(commandRepository, never()).save(row);
+        assertEquals(DeviceCommandStatus.SENT, row.getStatus()); // stale snapshot untouched
+    }
+
+    @Test
+    void reconcileRewritesDriftedExpectedInterval() {
+        // B2: ACKED setReportConfig row whose device column drifted (crash
+        // between the matcher CAS and the column write-back) gets re-written.
+        DeviceCommand acked = sentRow(NOW.minusSeconds(90_000), 7200, reportPayloadJson(30));
+        acked.setStatus(DeviceCommandStatus.ACKED);
+        givenInFlight();
+        when(commandRepository.findByStatusAndCommand(DeviceCommandStatus.ACKED, "setReportConfig"))
+                .thenReturn(List.of(acked));
+        RegisteredDevice device = device(CAPS);
+        device.setExpectedReportIntervalSeconds(3600); // drifted from 30×60
+
+        reaper.reap();
+
+        verify(deviceRepository).updateExpectedReportIntervalSeconds(DEVICE_ID, 1800);
+    }
+
+    @Test
+    void reconcileSkipsMatchingValueAndUntrustworthyPayload() {
+        DeviceCommand matching = sentRow(NOW.minusSeconds(90_000), 7200, reportPayloadJson(30));
+        matching.setStatus(DeviceCommandStatus.ACKED);
+        DeviceCommand drifted = sentRow(NOW.minusSeconds(90_001), 7200, "{\"runMode\":0}"); // idle missing
+        drifted.setStatus(DeviceCommandStatus.ACKED);
+        givenInFlight();
+        when(commandRepository.findByStatusAndCommand(DeviceCommandStatus.ACKED, "setReportConfig"))
+                .thenReturn(List.of(matching, drifted));
+        RegisteredDevice device = device(CAPS);
+        device.setExpectedReportIntervalSeconds(1800); // already correct for `matching`
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device)); // reconcile reads via findById
+
+        reaper.reap();
+
+        verify(deviceRepository, never()).updateExpectedReportIntervalSeconds(anyLong(), org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test
@@ -758,12 +817,14 @@ class CommandReaperTest {
         // the Reaper never queries the queue for SENT rows).
         DeviceCommand unacked = sentRow(NOW.minusSeconds(14_401), 7200, reportPayloadJson(30));
         DeviceCommand sent = sentRow(NOW.minusSeconds(60), 7200, reportPayloadJson(30));
+        unacked.setId(101L);
+        sent.setId(102L);
         givenInFlight(unacked, sent);
 
         reaper.reap();
 
-        assertEquals(DeviceCommandStatus.UNACKED, unacked.getStatus());
-        assertEquals(DeviceCommandStatus.SENT, sent.getStatus());
+        verify(commandRepository).casTransitionToUnacked(eq(unacked.getId()), any(Instant.class));
+        verify(commandRepository, never()).casTransitionToUnacked(eq(sent.getId()), any(Instant.class));
         verifyNoInteractions(alarmEventPublisher);
     }
 

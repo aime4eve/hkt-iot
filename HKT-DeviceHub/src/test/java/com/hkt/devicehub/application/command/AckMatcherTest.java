@@ -38,7 +38,7 @@ import static org.mockito.Mockito.when;
  * §5.3/§5.1/§5.5): the seven-byte firmware ACK pattern (exact, misaligned,
  * short, longer-than-seven prefix), the ACK window boundaries (exactly-at
  * vs 1 s past vs before sent_at, same Task 6 formula), attribution to the
- * newest SENT row across cross-command in-flight rows, the §5.5 write-back
+ * FIFO-oldest SENT row across cross-command in-flight rows (MR-4 review B3),, the §5.5 write-back
  * (only 0x39, idle×60, runMode=1 same value), terminal-no-revival (CAS
  * loser stands down, UNACKED never resurrects), payload trust rules, the
  * flag-off zero-interaction contract, and unattributable frames.
@@ -66,9 +66,10 @@ class AckMatcherTest {
                 mapper, Clock.fixed(SENT_AT.plusSeconds(3600), ZoneOffset.UTC),
                 new CommandMetrics(new SimpleMeterRegistry()));
         properties.getAckMatching().setEnabled(true);
-        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device()));
         when(commandRepository.casTransitionToAcked(anyLong(), eq(SENT), eq(ACKED),
                 any(Instant.class), any(Instant.class))).thenReturn(1);
+        when(deviceRepository.updateExpectedReportIntervalSeconds(anyLong(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(1);
     }
 
     // ------------------------------------------------------- pattern tests
@@ -76,7 +77,7 @@ class AckMatcherTest {
     @Test
     void exactSevenByteAckFrameMatchesAndAcks() {
         DeviceCommand row = sentReportConfigRow(30);
-        stubNewestSent(row);
+        stubOldestSent(row);
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
@@ -86,7 +87,7 @@ class AckMatcherTest {
 
     @Test
     void misalignedPatternsAreNotAck() {
-        stubNewestSent(sentReportConfigRow(30));
+        stubOldestSent(sentReportConfigRow(30));
 
         // byte 0..2 sync head wrong / byte 3 not 0x00 / byte 5 not FF / byte 6 not FF
         List<String> wrong = List.of(
@@ -106,7 +107,7 @@ class AckMatcherTest {
 
     @Test
     void shortFrameIsNotAck() {
-        stubNewestSent(sentReportConfigRow(30));
+        stubOldestSent(sentReportConfigRow(30));
 
         matcher.onFrame(device(), frame("686B740005FF", SENT_AT.plusSeconds(60))); // 6 bytes
 
@@ -115,20 +116,20 @@ class AckMatcherTest {
     }
 
     @Test
-    void frameLongerThanSevenWithAckPrefixStillCounts() {
-        // Ruling: bytes ≥ 7 with the 68 6B 74 00 ?? FF FF prefix match —
-        // trailing bytes beyond the 7-byte firmware shape do not disqualify.
-        DeviceCommand row = sentReportConfigRow(30);
-        stubNewestSent(row);
+    void frameLongerThanSevenIsNotAck() {
+        // MR-4 review B3: the firmware ACK is exactly 7 bytes (M0 capture
+        // 686B7400F4FFFF); an 8-byte frame is not an ACK.
+        stubOldestSent(sentReportConfigRow(30));
 
         matcher.onFrame(device(), frame("686B7400ABFFFF00", SENT_AT.plusSeconds(60)));
 
-        verifyCas(row.getId(), SENT_AT.plusSeconds(60));
+        verifyNoInteractions(commandRepository);
+        verifyNoInteractions(deviceRepository);
     }
 
     @Test
     void missingOrUnparseableDataHexIsNotAck() {
-        stubNewestSent(sentReportConfigRow(30));
+        stubOldestSent(sentReportConfigRow(30));
 
         matcher.onFrame(device(), frame(null, SENT_AT.plusSeconds(60)));
         matcher.onFrame(device(), frame("ZZNOTHEX", SENT_AT.plusSeconds(60)));
@@ -144,7 +145,7 @@ class AckMatcherTest {
     void windowBoundaryExactlyEqualStillAcks() {
         // setTimeSync row: no configured term → window = 2×max(snapshot 3600, floor 1800) = 7200s
         DeviceCommand row = sentTimeSyncRow(3600);
-        stubNewestSent(row);
+        stubOldestSent(row);
         Instant exactlyWindow = SENT_AT.plusSeconds(7200);
 
         matcher.onFrame(device(), ackFrame(exactlyWindow));
@@ -155,7 +156,7 @@ class AckMatcherTest {
     @Test
     void oneSecondPastWindowDoesNotAck() {
         DeviceCommand row = sentTimeSyncRow(3600);
-        stubNewestSent(row);
+        stubOldestSent(row);
         Instant oneSecondPast = SENT_AT.plusSeconds(7201);
 
         matcher.onFrame(device(), ackFrame(oneSecondPast));
@@ -168,7 +169,7 @@ class AckMatcherTest {
     @Test
     void ackTimeBeforeSentAtIsIgnored() {
         DeviceCommand row = sentTimeSyncRow(3600);
-        stubNewestSent(row);
+        stubOldestSent(row);
         Instant beforeSent = SENT_AT.minusSeconds(1);
 
         matcher.onFrame(device(), ackFrame(beforeSent));
@@ -181,50 +182,52 @@ class AckMatcherTest {
     // ---------------------------------------------------- attribution tests
 
     @Test
-    void crossCommandTwoSentRowsAttributeToTheNewestSentAt() {
-        // spec §5.3: the ACK belongs to the SENT row with the greatest
-        // sent_at. The finder (findFirst…OrderBySentAtDesc) is Spring Data's
-        // contract for "newest SENT"; here the setReportConfig row was sent
-        // 60 s ago, the setTimeSync row 600 s ago — the finder returns the
-        // former and only that row may go ACKED.
-        DeviceCommand newest = sentReportConfigRow(30); // sent 60 s ago
-        newest.setId(42L);
-        DeviceCommand older = sentTimeSyncRow(3600);
+    void crossCommandTwoSentRowsAttributeToTheOldestSentAt() {
+        // MR-4 review B3 (FIFO-oldest): TB device actor AND the NS device
+        // queue are per-device FIFO — the first ACK after an uplink window
+        // answers the earliest frame still in flight. The setReportConfig
+        // row was sent 600 s ago, the setTimeSync row 60 s ago — the finder
+        // (…OrderBySentAtAsc) returns the former and only that row may go
+        // ACKED; newest-first would have mis-attributed the old frame's ACK.
+        DeviceCommand older = sentReportConfigRow(30); // sent 600 s ago
         older.setId(41L);
         older.setSentAt(SENT_AT.minusSeconds(600));
-        when(commandRepository.findFirstByDeviceIdAndStatusOrderBySentAtDesc(DEVICE_ID, SENT))
-                .thenReturn(Optional.of(newest));
+        DeviceCommand newer = sentTimeSyncRow(3600);
+        newer.setId(42L);
+        when(commandRepository.findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(DEVICE_ID, SENT))
+                .thenReturn(Optional.of(older));
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
-        verify(commandRepository).findFirstByDeviceIdAndStatusOrderBySentAtDesc(DEVICE_ID, SENT);
-        verifyCas(newest.getId(), SENT_AT.plusSeconds(60));
+        verify(commandRepository).findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(DEVICE_ID, SENT);
+        verifyCas(older.getId(), SENT_AT.plusSeconds(60));
         // write-back must follow the attributed row's payload, not the other row
         assertWriteBack(30 * 60);
     }
 
     @Test
     void noSentRowMeansSingleInfoAndNoStateChange() {
-        when(commandRepository.findFirstByDeviceIdAndStatusOrderBySentAtDesc(DEVICE_ID, SENT))
+        when(commandRepository.findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(DEVICE_ID, SENT))
                 .thenReturn(Optional.empty());
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
-        verify(commandRepository).findFirstByDeviceIdAndStatusOrderBySentAtDesc(DEVICE_ID, SENT);
+        verify(commandRepository).findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(DEVICE_ID, SENT);
         verifyNoInteractions(deviceRepository);
     }
 
     @Test
-    void sentRowWithoutSentAtIsSkipped() {
+    void sameFrameIdIsProcessedOnlyOnce() {
+        // MR-4 review B3: WS + REST double-delivery carry the same physical
+        // frame (same frameId) — only the first may act.
         DeviceCommand row = sentReportConfigRow(30);
-        row.setSentAt(null);
-        stubNewestSent(row);
+        stubOldestSent(row);
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
+        matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
-        verify(commandRepository, never()).casTransitionToAcked(anyLong(), any(), any(),
-                any(Instant.class), any(Instant.class));
-        verifyNoInteractions(deviceRepository);
+        verify(commandRepository, org.mockito.Mockito.times(1)).casTransitionToAcked(
+                anyLong(), any(), any(), any(Instant.class), any(Instant.class));
     }
 
     // ----------------------------------------------------- write-back tests
@@ -232,7 +235,7 @@ class AckMatcherTest {
     @Test
     void setTimeSyncAckedWritesNothingBack() {
         DeviceCommand row = sentTimeSyncRow(3600);
-        stubNewestSent(row);
+        stubOldestSent(row);
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
@@ -248,7 +251,7 @@ class AckMatcherTest {
                 {"runMode":1,"idleReportIntervalMinutes":45,"slots":[
                   {"start":"06:00","end":"20:00","intervalMinutes":60}]}
                 """);
-        stubNewestSent(row);
+        stubOldestSent(row);
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
@@ -259,20 +262,20 @@ class AckMatcherTest {
     @Test
     void writeBackFailureDoesNotThrowAndStaysAcked() {
         DeviceCommand row = sentReportConfigRow(30);
-        stubNewestSent(row);
-        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.empty()); // device gone
+        stubOldestSent(row);
+        when(deviceRepository.updateExpectedReportIntervalSeconds(DEVICE_ID, 30 * 60)).thenReturn(0); // device gone
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
         verifyCas(row.getId(), SENT_AT.plusSeconds(60)); // ACKED stands
-        verify(deviceRepository, never()).save(any(RegisteredDevice.class));
+        verify(deviceRepository, never()).save(org.mockito.ArgumentMatchers.any(RegisteredDevice.class));
     }
 
     @Test
     void payloadNotTrustworthySkipsMatchWithoutMisjudgment() {
         DeviceCommand row = sentReportConfigRow(30);
         row.setPayload("{\"runMode\":1}"); // idleReportIntervalMinutes missing — data drift
-        stubNewestSent(row);
+        stubOldestSent(row);
 
         matcher.onFrame(device(), ackFrame(SENT_AT.plusSeconds(60)));
 
@@ -288,7 +291,7 @@ class AckMatcherTest {
         // The Reaper already judged the row UNACKED (CAS precondition fails,
         // returns 0): the matcher must not write anything and must not fail.
         DeviceCommand row = sentReportConfigRow(30);
-        stubNewestSent(row);
+        stubOldestSent(row);
         when(commandRepository.casTransitionToAcked(eq(row.getId()), eq(SENT), eq(ACKED),
                 any(Instant.class), any(Instant.class))).thenReturn(0);
 
@@ -372,8 +375,8 @@ class AckMatcherTest {
         return row;
     }
 
-    private void stubNewestSent(DeviceCommand row) {
-        when(commandRepository.findFirstByDeviceIdAndStatusOrderBySentAtDesc(DEVICE_ID, SENT))
+    private void stubOldestSent(DeviceCommand row) {
+        when(commandRepository.findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(DEVICE_ID, SENT))
                 .thenReturn(Optional.of(row));
     }
 
@@ -383,8 +386,6 @@ class AckMatcherTest {
     }
 
     private void assertWriteBack(int expectedSeconds) {
-        ArgumentCaptor<RegisteredDevice> captor = ArgumentCaptor.forClass(RegisteredDevice.class);
-        verify(deviceRepository).save(captor.capture());
-        assertEquals(expectedSeconds, captor.getValue().getExpectedReportIntervalSeconds());
+        verify(deviceRepository).updateExpectedReportIntervalSeconds(DEVICE_ID, expectedSeconds);
     }
 }

@@ -1,7 +1,6 @@
 package com.hkt.devicehub.application.command;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hkt.devicehub.application.alarm.AlarmEventPublisher;
@@ -26,6 +25,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
 
+import static com.hkt.devicehub.domain.model.DeviceCommandStatus.ACKED;
 import static com.hkt.devicehub.domain.model.DeviceCommandStatus.EXPIRED;
 import static com.hkt.devicehub.domain.model.DeviceCommandStatus.FAILED;
 import static com.hkt.devicehub.domain.model.DeviceCommandStatus.PENDING;
@@ -211,11 +211,58 @@ public class CommandReaper {
             }
         }
         sweepZombies(zombies, t);
+        reconcileExpectedIntervals(t);
         sweepSilence();
         log.info("[CommandReaper] scan done: sent={} expired={} failed={} unacked={} zombieRequeued={} "
-                        + "zombieFailed={} skipped={} in {} ms",
-                t.sent, t.expired, t.failed, t.unacked, t.zombieRequeued, t.zombieFailed, t.skipped,
-                (System.nanoTime() - startNanos) / 1_000_000);
+                        + "zombieFailed={} reconciled={} skipped={} in {} ms",
+                t.sent, t.expired, t.failed, t.unacked, t.zombieRequeued, t.zombieFailed,
+                t.reconciled, t.skipped, (System.nanoTime() - startNanos) / 1_000_000);
+    }
+
+    /**
+     * Idempotent reconcile for the expected-interval write-back (MR-4 review
+     * B2): a crash between the AckMatcher's ACKED CAS and the column-level
+     * UPDATE would leave the device column at its old value forever. Every
+     * round re-checks ACKED setReportConfig rows against the device column
+     * and re-writes on mismatch. Command volume is small (downlinks are
+     * rare), so scanning all ACKED setReportConfig rows is bounded in
+     * practice; failures are per-row isolated.
+     */
+    private void reconcileExpectedIntervals(Tallies t) {
+        List<DeviceCommand> acked;
+        try {
+            acked = commandRepository.findByStatusAndCommand(ACKED, "setReportConfig");
+        } catch (Exception e) {
+            log.warn("[CommandReaper] expected-interval reconcile aborted: {}", summarize(e));
+            return;
+        }
+        for (DeviceCommand row : acked) {
+            try {
+                OptionalLong idle = AckWindows.configuredIdleSeconds(row, objectMapper, log,
+                        "[CommandReaper]", "reconcile skipped");
+                if (idle.isEmpty()) {
+                    continue; // trust rule already WARN-logged — never guess a value
+                }
+                int target = (int) idle.getAsLong();
+                RegisteredDevice device = deviceRepository.findById(row.getDeviceId()).orElse(null);
+                if (device == null) {
+                    continue; // device row gone — nothing to reconcile against
+                }
+                if (device.getExpectedReportIntervalSeconds() != target) {
+                    int updated = deviceRepository.updateExpectedReportIntervalSeconds(
+                            row.getDeviceId(), target);
+                    if (updated == 1) {
+                        t.reconciled++;
+                        log.info("[CommandReaper] device {}: expected_report_interval_seconds "
+                                        + "reconciled to {}s (command {})",
+                                row.getDeviceId(), target, row.getId());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[CommandReaper] command {}: expected-interval reconcile failed: {}",
+                        row.getId(), summarize(e));
+            }
+        }
     }
 
     // ---------------------------------------------------------- state sync
@@ -320,11 +367,21 @@ public class CommandReaper {
             return; // reason already WARN-logged inside AckWindows.ackWindowSeconds
         }
         // Strictly after the deadline (ruling: now > sent_at + window).
+        // CAS, not a whole-entity save (MR-4 review B1): `row` is a detached
+        // round-start snapshot — if the AckMatcher transitioned this row to
+        // ACKED mid-scan, a plain merge would flip it back to UNACKED and
+        // null the acked_at ("UNACKED yet write-back done", violating spec
+        // §5.1 terminal-no-revival). 0 rows = the matcher won; stand down.
         if (clock.instant().isAfter(sentAt.plusSeconds(window.getAsLong()))) {
-            row.setStatus(UNACKED);
-            commandRepository.save(row);
-            metrics.transition(UNACKED);
-            t.unacked++;
+            int updated = commandRepository.casTransitionToUnacked(row.getId(), clock.instant());
+            if (updated == 1) {
+                metrics.transition(UNACKED);
+                t.unacked++;
+            } else {
+                t.skipped++;
+                log.info("[CommandReaper] command {}: no longer SENT at UNACKED judgment — "
+                        + "ACKED mid-scan, standing down", row.getId());
+            }
         }
     }
 
@@ -436,6 +493,7 @@ public class CommandReaper {
         int unacked;
         int zombieRequeued;
         int zombieFailed;
+        int reconciled;
         int skipped;
     }
 }

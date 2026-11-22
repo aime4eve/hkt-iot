@@ -112,14 +112,28 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
     List<DeviceCommand> findByStatusAndTbRpcIdIsNullAndCreatedAtBefore(DeviceCommandStatus status, Instant cutoff);
 
     /**
-     * Task 7 ACK attribution (spec §5.3): the device's most recently sent
-     * SENT row (max sent_at) — an ACK frame in the window belongs to this
-     * one. Ties on sent_at resolve non-deterministically, a declared
-     * precision loss of the weak ACK association (spec §5.3; firmware F3
-     * would make the association exact).
+     * Task 7 ACK attribution (spec §5.3, MR-4 review B3 ruling 2026-11-23):
+     * FIFO-oldest — the device's SENT row with the smallest sent_at. TB's
+     * device actor AND the NS device queue are per-device FIFO, so the first
+     * ACK after an uplink window belongs to the earliest frame still
+     * attributed to this device; newest-first mis-attributed old frames'
+     * ACKs onto newer rows (false ACKED + a write-back of a config the
+     * device may never have received). sent_at IS NULL rows are excluded
+     * (a NULL would sort first on Postgres and permanently block matching
+     * for the device). Ties on sent_at resolve non-deterministically — a
+     * declared precision loss of the weak ACK association (firmware F3,
+     * ACK echo, is the future exact fix).
      */
-    Optional<DeviceCommand> findFirstByDeviceIdAndStatusOrderBySentAtDesc(Long deviceId,
-                                                                          DeviceCommandStatus status);
+    Optional<DeviceCommand> findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(
+            Long deviceId, DeviceCommandStatus status);
+
+    /**
+     * Reaper idempotent reconcile (MR-4 review B2): ACKED setReportConfig
+     * rows whose device expected-interval column drifted from the payload
+     * (crash between the matcher's CAS and the column write-back) get the
+     * column re-written — see {@code CommandReaper.reconcileExpectedIntervals}.
+     */
+    List<DeviceCommand> findByStatusAndCommand(DeviceCommandStatus status, String command);
 
     /**
      * Task 7 CAS transition SENT → ACKED for the AckMatcher (spec §5.1
@@ -146,4 +160,22 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
                              @Param("newStatus") DeviceCommandStatus newStatus,
                              @Param("ackedAt") Instant ackedAt,
                              @Param("now") Instant now);
+
+    /**
+     * MR-4 review B1: the Reaper's SENT → UNACKED judgment must be a CAS,
+     * not a whole-entity save — the loaded row is a detached round-start
+     * snapshot and a plain merge would overwrite an ACKED status (plus
+     * acked_at) that the AckMatcher wrote mid-scan ("UNACKED yet write-back
+     * done" violates spec §5.1 terminal-no-revival). Returns 1 when this
+     * call performed the transition; 0 means the row moved elsewhere first
+     * (ACKED by the matcher) and the Reaper must stand down.
+     */
+    @Transactional
+    @Modifying
+    @Query("""
+            UPDATE DeviceCommand c
+            SET c.status = 'UNACKED', c.updatedAt = :now
+            WHERE c.id = :id AND c.status = 'SENT'
+            """)
+    int casTransitionToUnacked(@Param("id") Long id, @Param("now") Instant now);
 }

@@ -15,7 +15,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Set;
 
 import static com.hkt.devicehub.domain.model.DeviceCommandStatus.ACKED;
 import static com.hkt.devicehub.domain.model.DeviceCommandStatus.SENT;
@@ -47,31 +49,36 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.SENT;
  * try/catch, so anything escaping here is one WARN on the telemetry channel
  * and never affects frame publishing — the live upstream path is sacred.</p>
  *
- * <p><b>Attribution</b> (spec §5.3): the ACK frame time T belongs to the
- * device's SENT row with the greatest sent_at; only when
- * {@code T − sent_at ≤ ACK window} does the row go ACKED. The window is the
- * Task 6 formula {@code 2×max(expected_interval_at_creation, configured
- * idle×60, floor)} — implemented once in {@link AckWindows}, the single
- * source shared with the Reaper's UNACKED judgment (Task 7 review ruling
- * 2026-11-22: consistency by construction, not by mirrored javadocs), so a
- * row is ACK-eligible exactly while the Reaper would still hold it SENT.
- * Outside the window or with no SENT row the frame is ignored with a single
- * INFO line (device-originated 0xFF frames, late ACKs beyond terminal).
- * Cross-command concurrent in-flight commands (setTimeSync + setReportConfig
- * at once) are a declared precision loss; supersede keeps same-command
- * in-flight rows to one, and firmware F3 (ACK echo) is the future exact fix.</p>
+ * <p><b>Attribution</b> (spec §5.3, MR-4 review B3 ruling 2026-11-23):
+ * FIFO-oldest — the ACK frame time T belongs to the device's SENT row with
+ * the smallest sent_at (TB device actor AND the NS device queue are
+ * per-device FIFO: the first ACK after an uplink window answers the
+ * earliest frame still in flight; newest-first mis-attributed old frames'
+ * ACKs onto newer rows). Only when {@code T − sent_at ≤ ACK window} does
+ * the row go ACKED. The window is the Task 6 formula
+ * {@code 2×max(expected_interval_at_creation, configured idle×60, floor)}
+ * — implemented once in {@link AckWindows}, the single source shared with
+ * the Reaper's UNACKED judgment, so a row is ACK-eligible exactly while
+ * the Reaper would still hold it SENT. Outside the window or with no SENT
+ * row the frame is ignored with a single INFO line. Cross-command
+ * concurrent in-flight commands are a declared precision loss (supersede
+ * keeps same-command in-flight rows to one; firmware F3 ACK echo is the
+ * future exact fix). The same physical frame arrives twice (WS + REST
+ * backfill) with the same frameId — a bounded LRU dedups it here.</p>
  *
  * <p><b>Transition and write-back</b> (spec §5.1/§5.5): the SENT → ACKED
- * write goes through the repository CAS (status re-checked atomically), so
- * a row the Reaper already judged UNACKED never revives — terminal states
- * never revive (spec §5.1) — and of two concurrent writers the first to
- * match status=SENT wins; the loser observes 0 updated rows and stands
- * down. Only setReportConfig rows write back
- * {@code registered_devices.expected_report_interval_seconds ←
- * idleReportIntervalMinutes × 60} (runMode=1 carries the same idle value);
- * setTimeSync ACKED writes nothing back. The write-back runs strictly after
- * the CAS committed: any failure there is WARN-only and never un-ACKs the
- * row.</p>
+ * write goes through the repository CAS (status re-checked atomically).
+ * The Reaper's SENT → UNACKED judgment is CAS-gated too (MR-4 review B1),
+ * so exactly one of the two writers can ever match status=SENT: the row
+ * ends ACKED (matcher won, write-back follows) or UNACKED (Reaper won,
+ * matcher stands down) — a terminal state can never be overwritten by the
+ * other side's stale round-start snapshot. Only setReportConfig rows write
+ * back {@code registered_devices.expected_report_interval_seconds ←
+ * idleReportIntervalMinutes × 60} (runMode=1 carries the same idle value)
+ * via a column-level UPDATE (B2 — a whole-entity save was overwritten by
+ * TbRestBackfillChannel's stale-entity round-end save); setTimeSync ACKED
+ * writes nothing back. The write-back runs strictly after the CAS
+ * committed: any failure there is WARN-only and never un-ACKs the row.</p>
  *
  * <p><b>Frame time source</b>: {@link TelemetryFrame#ts()} — a primitive
  * epoch-millis field always present on the contract, so no wall-clock
@@ -85,11 +92,26 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.SENT;
 public class AckMatcher {
 
     /**
-     * ACK frame length lower bound (firmware: 3 sync-head bytes + special
-     * type + counter + 2 body bytes = exactly 7; longer frames matching the
-     * prefix still count — the window + SENT-row gates carry the precision).
+     * ACK frame length: the firmware ACK is exactly 7 bytes (3 sync-head +
+     * special + counter + 2 body) — M0 real-device capture
+     * {@code 686B7400F4FFFF} confirmed the fixed shape, so longer frames are
+     * NOT matched (MR-4 review B3).
      */
-    static final int ACK_FRAME_MIN_LENGTH = 7;
+    static final int ACK_FRAME_LENGTH = 7;
+
+    /**
+     * frameId dedup for the WS + REST double-delivery: both telemetry
+     * channels carry the same physical frame with the same frameId, and the
+     * matcher must act on it once. Bounded LRU (single instance, P-3) —
+     * capacity is orders of magnitude above any realistic ACK rate.
+     */
+    private final Set<String> seenFrameIds =
+        java.util.Collections.newSetFromMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                return size() > 4096;
+            }
+        });
 
     private final DeviceCommandRepository commandRepository;
     private final RegisteredDeviceRepository deviceRepository;
@@ -127,7 +149,7 @@ public class AckMatcher {
         if (!isAckPattern(bytes)) {
             return;
         }
-        matchAndAck(device.getId(), Instant.ofEpochMilli(frame.ts()));
+        matchAndAck(device.getId(), Instant.ofEpochMilli(frame.ts()), frame.frameId());
     }
 
     /**
@@ -150,30 +172,29 @@ public class AckMatcher {
     }
 
     /**
-     * The firmware ACK pattern (spec §5.3, plan Task 7 ruling): ≥ 7 bytes,
+     * The firmware ACK pattern (M0 real-device shape): exactly 7 bytes,
      * {@code 68 6B 74 00 ?? FF FF} — bytes 0–2 the sync head, byte 3 the
      * answer-request echo (0x00), byte 4 the device's own uplink counter
      * (any value), bytes 5–6 the ACK body (type 0xFF + 0xFF).
      */
     static boolean isAckPattern(byte[] b) {
         return b != null
-                && b.length >= ACK_FRAME_MIN_LENGTH
+                && b.length == ACK_FRAME_LENGTH
                 && b[0] == 0x68 && b[1] == 0x6B && b[2] == 0x74
                 && b[3] == 0x00
                 && b[5] == (byte) 0xFF && b[6] == (byte) 0xFF;
     }
 
-    private void matchAndAck(Long deviceId, Instant ackTime) {
+    private void matchAndAck(Long deviceId, Instant ackTime, String frameId) {
+        if (frameId != null && !seenFrameIds.add(frameId)) {
+            return; // WS + REST double-delivery of the same physical frame
+        }
         DeviceCommand candidate = commandRepository
-                .findFirstByDeviceIdAndStatusOrderBySentAtDesc(deviceId, SENT)
+                .findFirstByDeviceIdAndStatusAndSentAtIsNotNullOrderBySentAtAsc(deviceId, SENT)
                 .orElse(null);
         if (candidate == null) {
             log.info("[AckMatcher] device {}: ACK-pattern frame with no in-flight SENT command — ignored "
                     + "(device-originated 0xFF frame or late ACK)", deviceId);
-            return;
-        }
-        if (candidate.getSentAt() == null) {
-            log.warn("[AckMatcher] command {}: SENT row without sent_at — ACK match skipped", candidate.getId());
             return;
         }
         OptionalLong window = AckWindows.ackWindowSeconds(candidate, objectMapper, properties,
@@ -222,14 +243,16 @@ public class AckMatcher {
             if (idle.isEmpty()) {
                 return; // trust rule already WARN-logged — never guess a value
             }
-            RegisteredDevice device = deviceRepository.findById(row.getDeviceId()).orElse(null);
-            if (device == null) {
+            // Column-level UPDATE (MR-4 review B2): a whole-entity save here
+            // was overwritten by TbRestBackfillChannel's round-end stale-entity
+            // save; only this column may move. 0 rows = device row gone.
+            int updated = deviceRepository.updateExpectedReportIntervalSeconds(
+                    row.getDeviceId(), (int) idle.getAsLong());
+            if (updated == 0) {
                 log.warn("[AckMatcher] command {}: device {} gone — expected-interval write-back skipped",
                         row.getId(), row.getDeviceId());
                 return;
             }
-            device.setExpectedReportIntervalSeconds((int) idle.getAsLong());
-            deviceRepository.save(device);
             log.info("[AckMatcher] device {}: expected_report_interval_seconds ← {}s (command {})",
                     row.getDeviceId(), idle.getAsLong(), row.getId());
         } catch (Exception e) {

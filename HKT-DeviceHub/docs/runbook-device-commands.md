@@ -244,7 +244,7 @@ curl -s -X POST "$HUB/api/v1/devices/$DEVICE_ID/commands" -H 'Content-Type: appl
 3. **证据点盯梢**（spec §3 步骤 4）：a. TB 状态流转 `GET /api/rpc/persistent/{rpcId}`（路径正本 §2/§4）；b. NS 下行证据——`n_f_cnt_down/a_f_cnt_down` 是已发射计数仅作趋势，确证用 backup MQTT（topic `org/1/project/#` 直接抓原始帧，含 ACK）；c. **ACK 帧 `68 6B 74 00 ?? FF FF` 是否以 dataHex 进遥测通道**（M0 最关键判定，决定 Task 7 ack-matching flag 是否打开）；d. 串口 `Systime Now` 翻转证实 0x80 生效（上行帧无时间字段，"RTC 已同步"不可从遥测观测）。
 4. **fPort 探测**：fPort=10 无 ACK → 把种子行 `capabilities.fPort` 改 2 重复一轮（无副作用命令，不消耗配置语义）；定案后一行 UPDATE 回写种子（plan §4）。
 5. **双时段判决实验**（spec §3 步骤 6，约 30min）：0x80 同步后 POST 0x39 `runMode=1、idleReportIntervalMinutes=60、slots=[{"start":"<当前+10min>","end":"<同日起点>","intervalMinutes":5}]`，盯串口边界 ±1s 内 `Current GPS Report Interval` 60→5 翻转=分支A（常驻运行、双时段生效）；不翻=分支B（报间隙睡眠、双时段失效，恢复 F1 P0）。旁证：电流稳态 mA 级=常驻 / μA 级+尖峰=睡眠。
-6. **结论回写**：ACK 可达 → 置 `DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED=true`（纯配置，无代码改动）；不可达 → UNACKED 为常态终态（语义已兼容）；fPort 定案 → UPDATE 种子；M0-2（DELIVERED 态 DELETE 行为）→ 回填本手册 §6；双时段终裁 → 回写 `firmware-scheduling-deep-analysis.md` 与 `firmware-optimization-requirements.md` F1。
+6. **结论回写（M0 已执行，2026-11-23）**：ACK 可达 ✅（M0-4 实证，帧经 dataHex 入遥测通道）→ 开启 = 置 `DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED=true`（纯配置；B1–B3 修复后 Reaper UNACKED 判定与回写均为 CAS/列级，开启安全）；fPort 定案 ✅ 端口 10 端到端可用（规则链硬编码，种子/能力段 fPort 为信息性字段）；M0-2 ✅（DELIVERED 态 DELETE=200 但删不掉 NS 已入队帧——设备端"后到者覆盖"是唯一兜底，spec 已按此设计）；双时段终裁 → 待 F1 实验（runMode=1 台架），回写 `firmware-scheduling-deep-analysis.md` 与 `firmware-optimization-requirements.md` F1。
 
 ## 13. Reaper 停摆拨测接入（123 sp-monitoring；⚠待核实）
 
