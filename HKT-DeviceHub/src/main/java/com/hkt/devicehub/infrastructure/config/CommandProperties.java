@@ -29,6 +29,8 @@ public class CommandProperties {
 
     private Reaper reaper = new Reaper();
 
+    private AckMatching ackMatching = new AckMatching();
+
     /**
      * Reaper scheduler settings ({@code devicehub.commands.reaper.*}). The
      * @Scheduled annotation reads the same keys from the Environment — the
@@ -47,5 +49,23 @@ public class CommandProperties {
 
         /** First-scan delay after startup, lets the TB client settle. */
         private long initialDelayMs = 30_000;
+    }
+
+    /**
+     * ACK matching settings ({@code devicehub.commands.ack-matching.*}).
+     */
+    @Getter
+    @Setter
+    public static class AckMatching {
+
+        /**
+         * Task 7 master switch (plan Task 7): default false — whether the
+         * firmware ACK frame reaches the telemetry channel as dataHex is M0
+         * evidence point c, still pending. Off = the AckMatcher never runs
+         * (the dispatcher early-exits on a single boolean read: no parse, no
+         * DB) and window expiry drives SENT rows to UNACKED as before.
+         * Turning it on later is configuration only, no code change.
+         */
+        private boolean enabled = false;
     }
 }

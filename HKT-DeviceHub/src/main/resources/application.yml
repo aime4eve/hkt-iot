@@ -102,6 +102,10 @@ devicehub:
       enabled: ${DEVICEHUB_COMMANDS_REAPER_ENABLED:true}
       interval-ms: ${DEVICEHUB_COMMANDS_REAPER_INTERVAL_MS:30000}
       initial-delay-ms: ${DEVICEHUB_COMMANDS_REAPER_INITIAL_DELAY_MS:30000}
+    # ACK 匹配（工单① plan Task 7）：默认关闭——ACK 帧是否以 dataHex 进遥测通道
+    # 属 M0 证据点 c，未定案前窗口到期一律 UNACKED；开启仅改配置无需改码。
+    ack-matching:
+      enabled: ${DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED:false}
 
 management:
   endpoints:
