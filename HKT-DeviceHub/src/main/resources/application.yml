@@ -94,6 +94,14 @@ devicehub:
     summary-cache-ms: ${DEVICEHUB_QUALITY_SUMMARY_CACHE_MS:60000}
     summary-window-hours: ${DEVICEHUB_QUALITY_SUMMARY_WINDOW_HOURS:48}
     gap-threshold-ms: ${DEVICEHUB_QUALITY_GAP_MS:1200000}
+  # 下行命令模块（工单①，plan Task 6）：Reaper 状态同步 + ACK 窗口地板。
+  # 本组全部有默认值，Nacos 不动（对齐 quality 组）；单实例假设（plan P-3）。
+  commands:
+    ack-window-floor-seconds: ${DEVICEHUB_COMMANDS_ACK_WINDOW_FLOOR_S:1800}
+    reaper:
+      enabled: ${DEVICEHUB_COMMANDS_REAPER_ENABLED:true}
+      interval-ms: ${DEVICEHUB_COMMANDS_REAPER_INTERVAL_MS:30000}
+      initial-delay-ms: ${DEVICEHUB_COMMANDS_REAPER_INITIAL_DELAY_MS:30000}
 
 management:
   endpoints:

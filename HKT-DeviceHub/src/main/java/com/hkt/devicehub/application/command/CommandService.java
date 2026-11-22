@@ -75,11 +75,18 @@ public class CommandService {
     /** device_commands.failure_reason column width (V7, spec §5.2). */
     private static final int FAILURE_REASON_MAX = 256;
 
-    /** TB RPC method name for OC-connector downlinks (runbook §2, M0 定案). */
-    private static final String DOWNLINK_METHOD = "downlink";
+    /**
+     * TB RPC method name for OC-connector downlinks (runbook §2, M0 定案).
+     * Package-visible: the Task 6 Reaper zombie re-submit must build
+     * submissions identical in shape to {@link #create}.
+     */
+    static final String DOWNLINK_METHOD = "downlink";
 
-    /** capabilities.fPort default when absent (D2=B ruling, spec §6). */
-    private static final int DEFAULT_F_PORT = 10;
+    /**
+     * capabilities.fPort default when absent (D2=B ruling, spec §6).
+     * Package-visible: shared with the Task 6 Reaper zombie re-submit.
+     */
+    static final int DEFAULT_F_PORT = 10;
 
     /**
      * One constant 404 message for every guard failure on this module —

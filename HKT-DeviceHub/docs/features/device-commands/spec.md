@@ -248,7 +248,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 2. SENT 且超 ACK 确认窗口（§5.1）→ UNACKED；
 3. 不自建发送重试（TB 负责）；不存在"SENT 无主"问题（TB 重启自恢复，v2 消除了 roadmap 的 reaper 缺口）。
 
-**时钟基准（v2 明确）**：device_commands 全列 TIMESTAMPTZ；窗口计算统一用**数据库 now()** 单基准，不混用应用主机时钟（NsClient 两端点两时区前科，`NsClient.java:233-236`）。
+**时钟基准（v3.3 修订，2026-11-22 Task 6 实施裁决）**：device_commands 全列 TIMESTAMPTZ；窗口计算统一用**应用注入 Clock（systemClock 单 bean）**单基准，不读数据库 now()——仓内全部时间列由应用侧 `@PrePersist Instant.now()` 写入，读 DB now() 反而制造双时钟源（v2 防 NsClient 两端点两时区的诉求由"单一 Clock 注入"同样达成），测试以固定 Clock 注入满足可测性；单实例部署假设（plan P-3），跨实例时钟偏差随 HA/ShedLock 另议。
 
 ### 7.4 备选路径（仅 M0 失败分支启用）
 
