@@ -24,6 +24,20 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
     /** Device command history, newest first (uses idx_device_commands_device). */
     Page<DeviceCommand> findByDeviceIdOrderByCreatedAtDesc(Long deviceId, Pageable pageable);
 
+    /** Device command history filtered by status (spec §4 list endpoint status= param). */
+    Page<DeviceCommand> findByDeviceIdAndStatusInOrderByCreatedAtDesc(Long deviceId,
+                                                                      Collection<DeviceCommandStatus> statuses,
+                                                                      Pageable pageable);
+
+    /**
+     * Supersede lookup (Task 4): same device, same command, still in flight —
+     * PENDING or SENT (spec §5.1 non-terminal states; terminal ones never
+     * revive, so they must never be cancelled or superseded).
+     */
+    List<DeviceCommand> findByDeviceIdAndCommandAndStatusIn(Long deviceId,
+                                                            String command,
+                                                            Collection<DeviceCommandStatus> statuses);
+
     /** Lookup by ThingsBoard persistent RPC id (uses idx_device_commands_tbrpc). */
     Optional<DeviceCommand> findByTbRpcId(UUID tbRpcId);
 
