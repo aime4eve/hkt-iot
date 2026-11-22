@@ -645,6 +645,7 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
         </select>
         <input type="text" id="cmdFltDevice" class="mono" placeholder="设备号 deviceId" autocomplete="off" spellcheck="false" style="width:130px"
                title="registered_devices.id；可选筛选，不属于当前 project 的设备号返回空列表（不泄露）">
+        <span id="cmdDevHint" class="dim" style="font-size:12px;display:none;color:var(--warn)">设备号须为纯数字</span>
         <select id="cmdFltCommand" title="命令类型筛选（非法值后端 400）">
           <option value="">全部命令</option>
           <option value="setReportConfig">setReportConfig (0x39)</option>
@@ -1849,7 +1850,11 @@ function renderCmdFailBanner(fail) {
   }
 }
 
+let cmdReqSeq = 0;
+let cmdInFlight = false;
 async function refreshCommands(manual) {
+  if (cmdInFlight) return; /* D2: drop overlapping polls instead of racing them */
+  const seq = ++cmdReqSeq;
   const params = new URLSearchParams();
   const dev = $('#cmdFltDevice').value.trim();
   if (dev) params.set('deviceId', dev);
@@ -1870,14 +1875,24 @@ async function refreshCommands(manual) {
       /* failure banner (plan Task 9 v2.3): one cheap scoped count query */
       cmdApi('/commands?status=FAILED,EXPIRED&limit=1').catch(() => null)
     ]);
+    if (seq !== cmdReqSeq) return; /* D2: a newer request already answered — discard */
     cmdPageData = page;
+    /* D2-1: expanded details whose status changed are invalidated so the
+       re-render re-fetches them instead of showing the stale cache. */
+    (page.items || []).forEach(c => {
+      const cached = cmdDetailCache.get(c.commandId);
+      if (cached && cached.status !== c.status) cmdDetailCache.delete(c.commandId);
+    });
     renderCmdRows();
     renderCmdFailBanner(fail);
     showState('commands', 'normal');
     $('#cmdUpdated').textContent = '更新于 ' + fmtClock(new Date()) + ' · 30s 自动刷新';
   } catch (e) {
+    if (seq !== cmdReqSeq) return;
     showState('commands', e.message);
     if (manual) toast('命令列表加载失败：' + e.message, true);
+  } finally {
+    if (seq === cmdReqSeq) cmdInFlight = false;
   }
 }
 
@@ -1964,6 +1979,14 @@ $('#cmdFltProject').addEventListener('change', () => {
 let cmdDevTimer = null;
 $('#cmdFltDevice').addEventListener('input', () => {
   clearTimeout(cmdDevTimer);
+  const raw = $('#cmdFltDevice').value.trim();
+  const hint = $('#cmdDevHint');
+  if (raw && !/^\d+$/.test(raw)) {
+    /* D2: non-numeric input shows an inline hint — never a whole-page error */
+    hint.hidden = false;
+    return;
+  }
+  hint.hidden = true;
   cmdDevTimer = setTimeout(() => { cmdOffset = 0; refreshCommands(); }, 200);
 });
 $('#cmdFltCommand').addEventListener('change', () => { cmdOffset = 0; refreshCommands(); });
@@ -2611,6 +2634,7 @@ refreshProjTotals().then(renderHeader);
 initFromHash();
 window.addEventListener('hashchange', initFromHash);
 setInterval(() => {
+  if (document.hidden) return; /* D2: background tab — skip the poll entirely */
   refreshHeader();
   if (currentView === 'dashboard') refreshDashboard();
   else if (currentView === 'devices') refreshDevices();

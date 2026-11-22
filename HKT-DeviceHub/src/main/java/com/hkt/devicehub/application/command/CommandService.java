@@ -360,7 +360,7 @@ public class CommandService {
         int pageSize = normalizeLimit(limit);
         long rowOffset = offset == null || offset < 0 ? 0 : offset;
         Pageable pageable = new OffsetPageRequest(pageSize, rowOffset,
-                Sort.by(Sort.Direction.DESC, "createdAt"));
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))); // D1: stable pagination on same-millisecond rows
         return statuses == null || statuses.isEmpty()
                 ? commandRepository.findByDeviceIdOrderByCreatedAtDesc(deviceId, pageable)
                 : commandRepository.findByDeviceIdAndStatusInOrderByCreatedAtDesc(deviceId, statuses, pageable);
@@ -396,7 +396,7 @@ public class CommandService {
         int pageSize = normalizeLimit(limit);
         long rowOffset = offset == null || offset < 0 ? 0 : offset;
         Pageable pageable = new OffsetPageRequest(pageSize, rowOffset,
-                Sort.by(Sort.Direction.DESC, "createdAt"));
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))); // D1: stable pagination on same-millisecond rows
         return statuses == null || statuses.isEmpty()
                 ? commandRepository.searchAll(project, deviceId, command, from, to, pageable)
                 : commandRepository.searchAllWithStatuses(project, deviceId, command, from, to, statuses, pageable);

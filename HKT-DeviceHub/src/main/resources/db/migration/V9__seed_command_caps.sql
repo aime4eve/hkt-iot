@@ -9,11 +9,10 @@
 --     §9) holds the one-line UPDATE that binds this row to the real test
 --     device; that binding is a hard prerequisite of the plan §6 smoke (the
 --     API answers 422 DEVICE_NOT_DOWNLINK_CAPABLE on an unbound device).
---   - expected_report_interval_seconds = 60 keeps the TRACKER default that
---     provisioning would seed (R-06, V3 header comment: tracker 60). For a
---     seed row this is the "wrong value" of plan §2 P-1 — intentional: the
---     first ACKED setReportConfig write-back corrects it, which is exactly
---     the correction flow this demo object exists to show.
+--   - expected_report_interval_seconds = 1800 (MR-4 review E, M0 real-device
+--     evidence: the tracker fleet's actual cadence is 30 min) matches the
+--     corrected DeviceHubProperties TRACKER default, so a fresh seed row is
+--     consistent with newly provisioned rows.
 --   - status = ACTIVE is the literal DeviceProvisioningService sets on a
 --     successful registration (RegistrationStatus: PENDING/ACTIVE/FAILED/
 --     DECOMMISSIONED) — the shape of a legally provisioned row.
@@ -27,7 +26,7 @@ VALUES
      NULL,
      'LIVESTOCK',
      'TRACKER',
-     60,
+     1800,
      '{"downlink":true,"deviceClass":"A","fPort":10,"commands":["setTimeSync","setReportConfig"]}'::jsonb,
      'ACTIVE')
 ON CONFLICT (project, dev_eui) DO NOTHING;

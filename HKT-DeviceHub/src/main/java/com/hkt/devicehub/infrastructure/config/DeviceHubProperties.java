@@ -26,7 +26,10 @@ public class DeviceHubProperties {
     /** deviceType → expected report interval seconds (initial defaults, R-06). */
     private Map<String, Integer> reportIntervals = new LinkedHashMap<>(Map.of(
             "CAPSULE", 14400,
-            "TRACKER", 60,
+            // MR-4 review E: M0 real-device evidence — the tracker fleet's
+            // actual cadence is 1800 s (30 min); 60 was the V3-era placeholder
+            // masked by the 6 h silence floor.
+            "TRACKER", 1800,
             "GEOMAGNETIC", 3600));
 
     private Topology topology = new Topology();
