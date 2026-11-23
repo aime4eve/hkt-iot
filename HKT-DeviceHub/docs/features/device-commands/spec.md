@@ -8,7 +8,9 @@
 >
 > **v2 修订记录**（2026-11-21）：依两个独立评审子智能体（协议/固件面 + 系统设计面）共 15+ 项事实修正重写；D4 裁决落定排队架构=方案A；与 roadmap-commands.md 的偏离清单见 §10.2。v1 见 MR !1。
 > **v2.1 修订记录**（2026-11-22）：吸收外部评审 10 项（ACK 窗口公式补旧间隔项、runMode=0 置零范围=双时段槽 12B、§9.9 Testcontainers→dev 冒烟）。
+**v3.5 修订记录**（2026-11-23）：M0 真机定案回写——§7.2 提交契约改 `RawDownlink`+`params.payload`（规则链 v31 直通，fPort/confirmed 硬编码不再传）；§6 fPort 降为信息性字段；§5.3 ACK 归属改 FIFO-最旧（见 §5.3 修订注）。
 > **v2.2 修订记录**（2026-11-22）：用户裁决补齐命令监管缺口——§1 范围内新增 console `#/commands` 监管视图；§5.2 删除 v1 残留 ALTER（间隔列 V3 已建）；§9 增验收第 13 条。
+> **v3.4 修订记录**（2026-11-22）：用户追裁决 Task 9 选 A 案——推翻「console 不新建后端端点」约束（与"全局命令列表"目标互斥），§4 表新增运维只读端点 `GET /api/v1/commands` 一行（**标注 console/ops only，工单②不消费，command-api-contract 不动**）；§1 监管视图描述同步改写。
 
 ## 1. 目标与范围
 
@@ -23,7 +25,7 @@
 - capabilities 下行能力校验（§6）；
 - 队列与投递=ThingsBoard persistent RPC（§7，D4=A 裁决：排队作为 DeviceHub 通用能力下沉，不自建调度队列）；
 - 命令编码器：`setTimeSync`(0x80)、`setReportConfig`(0x39)（帧格式 §8）；
-- 命令监管视图（v2.2 增补）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消/**终态一键重发（POST 同 payload 新命令，§5.1"重试=新建命令"语义）**，消费 §4 既有 REST，不新建后端端点；不做终态后自动补发（v2.2 定案：ACK 匹配未启用期间窗口到期≠失败，自动补发放大空口下发，Class A 空口/电池/duty 不允许）。
+- 命令监管视图（v2.2 增补；v3.4 A 案改写）：DeviceHub console `#/commands`——全局命令列表/筛选/详情/取消/**终态一键重发（POST 同 payload 新命令，§5.1"重试=新建命令"语义）**，消费 §4 既有 REST + **v3.4 新增运维只读端点 `GET /api/v1/commands`**（跨设备全局列表，console/ops only，工单②不消费）；不做终态后自动补发（v2.2 定案：ACK 匹配未启用期间窗口到期≠失败，自动补发放大空口下发，Class A 空口/电池/duty 不允许）。
 
 **范围外**：
 - 设备端固件改动（D5 裁决：本期零固件改动；固件侧问题另立 [firmware-optimization-requirements.md](firmware-optimization-requirements.md)）；
@@ -37,7 +39,7 @@
 livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）──▶ DeviceHub CommandController
     → application/command 编排：project 越权守卫(不符→404) → capabilities 校验 → 帧编码
       → device_commands 入库(PENDING, 记 tb_rpc_id)
-    → TbClient 提交 persistent oneway RPC（POST /api/v2/rpc/oneway/{tbDeviceId}, persistent=true, ttlMs）
+    → TbClient 提交 persistent oneway RPC（POST /api/rpc/oneway/{tbDeviceId}，persistent 为 body 布尔字段，TTL=expirationTime——Task 3 探测正本 2026-11-22，runbook §3）
     → ThingsBoard persistent RPC 队列（DB 持久化，进程重启自动恢复；每设备由 device actor 顺序投递）
     → 设备下次上行后的 RX1/RX2 窗口接收 →（TB: QUEUED→DELIVERED）
     → 设备回 ACK 上行帧 68 6B 74 00 ?? FF FF → DeviceHub 遥测通道（MQ TELEMETRY_FRAME）时间窗识别 → ACKED
@@ -61,10 +63,10 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
 
 **步骤**（预计 1 小时内完成）：
 1. `capabilities` 写入 `{"downlink":true,"deviceClass":"A","fPort":10,"commands":["setTimeSync","setReportConfig"]}`；
-2. 经 DeviceHub 内部冒烟通道（`@SpringBootTest` 集成测试或 dev 临时运维端点）提交 persistent oneway RPC：`POST /api/v2/rpc/oneway/{tbDeviceId}`，body `{"method":"downlink","params":{"fPort":10,"dataHex":"…","confirmed":true},"persistent":true,"ttlMs":86400000}`——**method/params 命名即 M0 要定案的第一个契约点**，以 OC connector 实际配置为准；
+2. 经 DeviceHub 内部冒烟通道（`@SpringBootTest` 集成测试或 dev 临时运维端点）提交 persistent oneway RPC：`POST /api/rpc/oneway/{tbDeviceId}`，body `{"method":"RawDownlink","params":{"payload":"<完整帧 hex>"},"persistent":true,"expirationTime":<now+TTL 的 epoch 毫秒>}`（**v3.5 M0 定案**：探测期 `method:"downlink"` 各形状全部被规则链编码器丢 payload——M0-3 实证；现行契约见 §7.2）；
 3. 0x80 下行帧（**12 字节**，v2 修正：原 13B 有误）：`68 6B 74 01 <seq> 80 YY MM DD HH MM SS`（bit0=1 请求 ACK；**MM 为 0-based 0~11**，`communicate.c:402 tm_mon` 直入——按日历月编码设备日期会快一个月）；
 4. 等设备下次上行（默认周期 30min，首次投递后利用 0x80 即时上报特性连发）观察证据点：
-   - a. TB persistent RPC 状态流转（QUEUED→…；`GET /api/v2/rpc/persistent/{rpcId}`）；
+   - a. TB persistent RPC 状态流转（QUEUED→…；`GET /api/rpc/persistent/{rpcId}`——Task 3 探测正本 2026-11-22，runbook §3）；
    - b. NS 侧下行证据：`NsClient.fetchDeviceDetail` 的 `n_f_cnt_down/a_f_cnt_down` **是已发射计数而非队列深度，仅作趋势参考**；确证用 NS 设备 queue API 或 backup MQTT 通道（topic `org/1/project/#`，可直接从 NS broker 抓原始帧，含 ACK）；
    - c. **ACK 帧是否以 dataHex 出现在遥测通道**（问题 4，本里程碑最关键判定）；
    - d. 串口日志确认 0x80 生效（`main.c:55` 的 `Systime Now` 变为下发时间；上行帧无时间字段，"RTC 已同步"**不可从遥测观测**——v2 修正）；
@@ -86,6 +88,7 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
 | GET | `/api/v1/devices/{deviceId}/commands?status=&limit=&offset=` | 该设备命令列表（倒序） | 头 `X-Project`；`limit` 默认 20 上限 100，`offset` 分页 | `200 {"items":[…],"total":n}` |
 | GET | `/api/v1/commands/{commandId}` | 单条详情 | 头 `X-Project` | `200` 单对象 + `payload` 回显 |
 | POST | `/api/v1/commands/{commandId}/cancel` | 取消 | 头 `X-Project` | PENDING→`200 CANCELLED`；已 SENT（TB 已 DELIVERED，窗口已占用不可撤）→ `409 COMMAND_ALREADY_DELIVERED`；已终态→`409 COMMAND_TERMINAL` |
+| GET | `/api/v1/commands?deviceId=&status=&command=&from=&to=&limit=&offset=` | **跨设备全局命令列表（v3.4 A 案增补，console/ops only——工单②不消费，不进 contract）**：视野=X-Project 对应 project 的全部设备 | 头 `X-Project`（缺失 400 MISSING_PROJECT_HEADER）；`deviceId` 可选（**列表类筛选：不属于该 project→空列表，不 404 不泄露**）；`status` 逗号多值同既有口径；`command` ∈ {setTimeSync,setReportConfig}（非法值→400 旧载体）；`from`/`to` ISO-8601，createdAt 窗口含头含尾；`limit` 默认 20 上限 100、`offset` 行偏移（同既有口径） | `200 {"items":[…],"total":n}` 既有 ListResponse\<CommandListItemResponse\> 同款投影，createdAt 倒序 |
 
 **约束**：
 - `command` 一期枚举：`setTimeSync` / `setReportConfig`；必须 ∈ 该设备 `capabilities.commands` 白名单，否则 `422 COMMAND_NOT_SUPPORTED`。
@@ -94,7 +97,7 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
   {"runMode": 1,
    "idleReportIntervalMinutes": 30,          // 10~1440
    "slots": [                                 // runMode=1 时必填，1~2 项
-     {"start":"06:00","end":"20:00","intervalMinutes":5},   // interval 10~1440；start!=end；两时段（跨午夜展开后）不得重叠
+     {"start":"06:00","end":"20:00","intervalMinutes":30},  // interval 10~1440；start!=end；两时段（跨午夜展开后）不得重叠
      {"start":"20:00","end":"06:00","intervalMinutes":60}   // 可省略：单时段时平台复制到槽2（同值槽不重复触发，固件 else-if 实据）
    ]}
   ```
@@ -119,7 +122,7 @@ PENDING ──TB DELIVERED──▶ SENT ──ACK帧时间窗内──▶ ACKED
 - 终态不复活；重试 = 新建命令（审计链完整）。
 - 状态映射：PENDING ⊇ TB `QUEUED`；SENT = TB `DELIVERED`（persistent 专有，=模块已收到）；TB `SENT`（gateway 已发未确认）归入 PENDING 观察态不单独建态。**UNACKED 不是失败**（v2 修正，评审⑧）：固件 ACK 只代表"帧已收"，校验失败静默丢弃（F2）也会表现为 UNACKED，业务侧应以 0x39 回读为准（§5.4）。
 - ACK 确认窗口 = `sent_at + 2×max(命令前设备期望间隔, 本次 payload 设定间隔, 1800s)`，可配置。（v2.1 评审修订：基值取**新旧间隔较大者**——投递时延由设备当前（旧）上报节奏决定，仅用新值会在“改密间隔”场景提前误判 UNACKED；下限维持 60min 实际地板。v3.2：第一项“命令前设备期望间隔”取**命令创建时快照列** `expected_interval_at_creation`（§5.2），不读设备当前列——ACKED 回写会改当前列，并发下窗口会漂移）
-- 取消竞态裁判（v2 新增）：cancel 的权威判定 = TB `DELETE /api/v2/rpc/persistent/{rpcId}` 的原子结果——删除成功→CANCELLED；TB 报已投递/不可删→COMMAND_ALREADY_DELIVERED。DeviceHub 不自行判断时序。
+- 取消竞态裁判（v2 新增；路径正本 Task 3 探测 2026-11-22，runbook §3）：cancel 的权威判定 = TB `DELETE /api/rpc/persistent/{rpcId}` 的原子结果——删除成功→CANCELLED；TB 报已投递/不可删→COMMAND_ALREADY_DELIVERED。DeviceHub 不自行判断时序。**⚠M0-2（runbook §6）：TB 3.8.0 源码 `RpcV2Controller.deleteRpc` 无状态检查——DELIVERED 也可删（返回 200），"已投递不可撤"前提待真机定案；若成立，"SENT 不可取消"语义与 COMMAND_ALREADY_DELIVERED 映射需改写（Task 3 实现 400/409→ALREADY_DELIVERED 为防御性预留）**。
 
 ### 5.2 DDL（`V7__device_commands.sql`，v2 修正：V1~V6 已占用）
 
@@ -153,7 +156,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 
 固件 ACK 帧 `68 6B 74 00 <packSyncNumber++> FF FF` **不携带命令标识**（`communicate.c:302-320`，第 5 字节是设备自己的上行计数，非下行 seq；且 ACK 在 TLV 校验**之前**发送——ACK=帧已收≠配置通过校验）。因此：
 - DeviceHub 的 SENT→ACKED = **设备维度 + 时间窗 + 帧图案** `68 6B 74 00 ?? FF FF` 匹配该设备遥测流中的 0xFF 帧。`correlation_id`（下行 seq）仅作审计留痕，不作匹配键（v2 修正：原"下行 seq 弱关联"按固件实据不成立）；
-- 归属规则：窗口内多条 SENT 命令时，ACK 归属**最近 DELIVERED** 的一条；`supersede` 默认 true 使同 command 同时至多一条在途，弱关联退化为可靠；跨 command 并发在途（setTimeSync+setReportConfig）是已知精度损失，固件 F3（ACK 回显命令标识）修复后升级为精确关联；
+- 归属规则（**v3.5 修订，MR-4 评审 B3 裁决 2026-11-23**）：窗口内多条 SENT 命令时，ACK 归属 **sent_at 最早**的一条（FIFO-最旧——TB device actor 与 NS 队列均按设备 FIFO，开窗后首个 ACK 属于更早的帧；"最近 DELIVERED" 会把旧帧的 ACK 错归给新行=假 ACKED+误回写）；同一 ACK 帧 WS+REST 双投递按 frameId 去重只处理一次；ACK 帧固定 7 字节（M0 实证 `686B7400F4FFFF`），非 7 字节不匹配；`supersede` 默认 true 使同 command 同时至多一条在途，弱关联退化为可靠；跨 command 并发在途（setTimeSync+setReportConfig）是已知精度损失，固件 F3（ACK 回显命令标识）修复后升级为精确关联；
 - ACK 帧可达性前提 = M0 证据点 c（§3）：ACK 以 dataHex 进遥测通道。若 M0 判定不可达：ACKED/UNACKED 状态降级为"仅 PENDING/SENT + TB DELIVERED"，生效确认完全依赖回读（业务侧），并在 runbook-downlink.md 记录。
 
 ### 5.4 职责边界（不变，重申）
@@ -223,7 +226,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 ```
 - `downlink` 缺失或 false → 422 `DEVICE_NOT_DOWNLINK_CAPABLE`；
 - `command` ∉ `commands` → 422 `COMMAND_NOT_SUPPORTED`；
-- `fPort` 缺省默认 10（D2=B 裁决，M0 定案后写种子）；
+- `fPort` 为**信息性字段**（v3.5 M0 定案：规则链「构建OC请求参数」硬编码 fPort 10，DeviceHub 不再读取/下发；D2=B 的 10 与硬编码一致）；
 - `deviceClass` 仅信息性（当前全系 Class A），为未来 Class C 预留调度语义；
 - 存量设备 capabilities 多为 `'{}'`：reconcile 流程（既有）按设备类型模板补全 downlink 段，不手工刷库（v2 补充）。
 
@@ -235,8 +238,8 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 
 ### 7.2 DeviceHub 提交与取消
 
-- 提交：`TbClient` 补 `POST /api/v2/rpc/oneway/{tbDeviceId}`，body `{"method":"downlink","params":{"fPort":N,"dataHex":"…","confirmed":true},"persistent":true,"ttlMs":<ttlSeconds×1000>}`（method/params 以 M0 定案为准）。**用 oneway 而非 twoway**：设备 ACK 是原始上行帧，OC connector 是否将其回填为 RPC response 是黑盒；ACK 识别走 DeviceHub 遥测通道（§5.3）。M0 顺带实测 twoway 行为，若 connector 能回填 response，未来可升级精确关联；
-- 取消：`DELETE /api/v2/rpc/persistent/{rpcId}`（§5.1 竞态裁判）；
+- 提交：`TbClient` 补 `POST /api/rpc/oneway/{tbDeviceId}`，body `{"method":"RawDownlink","params":{"payload":"<完整帧 hex>"},"persistent":true,"expirationTime":<创建时刻+TTL 的 epoch 毫秒>}`（**v3.5 M0 定案 2026-11-23**：共用规则链编码器只认 `CmdCodecEnum` 枚举内 method，`downlink` 的 payload 被静默丢弃（TB 秒级 SUCCESSFUL 但 NS 不入队）；v31 已加 `RawDownlink` 直通条目，fPort/confirmed 由规则链「构建OC请求参数」节点硬编码 10/true，**不再经 RPC 传**；persistent 为 body 布尔字段，**无 ttlMs 字段**，TTL 用 expirationTime 表达）。**用 oneway 而非 twoway**：设备 ACK 是原始上行帧，OC connector 是否将其回填为 RPC response 是黑盒；ACK 识别走 DeviceHub 遥测通道（§5.3）。M0 顺带实测 twoway 行为，若 connector 能回填 response，未来可升级精确关联；
+- 取消：`DELETE /api/rpc/persistent/{rpcId}`（§5.1 竞态裁判；Task 3 探测正本 2026-11-22，runbook §3）；
 - supersede：对每条被作废命令执行上述 DELETE + 状态转移，再提交新命令；
 - 投递失败重试由 TB 侧承担（`ACTORS_RPC_MAX_RETRIES` 默认 5，超时 30s——TB 全局配置**不改**，避免影响同实例其他业务）；耗尽→FAILED；
 - 每设备串行：TB device actor 单设备顺序投递（源码实据 toDeviceRpcPendingMap + sequential deferring）；跨设备并行。
@@ -244,11 +247,11 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 ### 7.3 Reaper（状态同步与窗口判定，`application/command/`）
 
 单定时任务（30s 可配，ShedLock 留开关）扫 `device_commands` 非终态命令：
-1. 查 TB persistent RPC 状态（`GET /api/v2/rpc/persistent/{rpcId}`）→ 同步 PENDING/SENT/FAILED/EXPIRED；
+1. 查 TB persistent RPC 状态（`GET /api/rpc/persistent/{rpcId}`——Task 3 探测正本 2026-11-22，runbook §3）→ 同步 PENDING/SENT/FAILED/EXPIRED；
 2. SENT 且超 ACK 确认窗口（§5.1）→ UNACKED；
 3. 不自建发送重试（TB 负责）；不存在"SENT 无主"问题（TB 重启自恢复，v2 消除了 roadmap 的 reaper 缺口）。
 
-**时钟基准（v2 明确）**：device_commands 全列 TIMESTAMPTZ；窗口计算统一用**数据库 now()** 单基准，不混用应用主机时钟（NsClient 两端点两时区前科，`NsClient.java:233-236`）。
+**时钟基准（v3.3 修订，2026-11-22 Task 6 实施裁决）**：device_commands 全列 TIMESTAMPTZ；窗口计算统一用**应用注入 Clock（systemClock 单 bean）**单基准，不读数据库 now()——仓内全部时间列由应用侧 `@PrePersist Instant.now()` 写入，读 DB now() 反而制造双时钟源（v2 防 NsClient 两端点两时区的诉求由"单一 Clock 注入"同样达成），测试以固定 Clock 注入满足可测性；单实例部署假设（plan P-3），跨实例时钟偏差随 HA/ShedLock 另议。
 
 ### 7.4 备选路径（仅 M0 失败分支启用）
 

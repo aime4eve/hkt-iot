@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -47,7 +48,20 @@ public class TbClient {
 
     @Autowired
     public TbClient(TbProperties properties, ObjectMapper objectMapper) {
-        this(properties, objectMapper, new RestTemplate());
+        this(properties, objectMapper, defaultRestTemplate());
+    }
+
+    /**
+     * Bounded timeouts on the shared client (was an unbounded bare
+     * {@code new RestTemplate()}). Connect 3s; read stays generous (10s) so
+     * telemetry backfill pages and persistent-RPC submits (which roundtrip
+     * the rule engine on the server) never false-timeout on the LAN.
+     */
+    static RestTemplate defaultRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3_000);
+        factory.setReadTimeout(10_000);
+        return new RestTemplate(factory);
     }
 
     TbClient(TbProperties properties, ObjectMapper objectMapper, RestOperations rest) {
@@ -352,19 +366,46 @@ public class TbClient {
     }
 
     private JsonNode doExchange(String path, HttpMethod method, JsonNode body, boolean forceRelogin) {
+        ResponseEntity<String> resp = doExchangeRaw(path, method, body, forceRelogin);
+        try {
+            return objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+        } catch (Exception e) {
+            throw new IllegalStateException("TB call failed: " + path, e);
+        }
+    }
+
+    /**
+     * Authenticated exchange returning the raw response (public surface, used
+     * by the persistent RPC queue adapter). Reuses the token cache and the 401
+     * re-login-once-and-replay behavior of {@link #exchangeForJson}. Non-401
+     * HTTP errors throw {@link TbHttpException} carrying the status code and
+     * raw body — required because TB error bodies are not always JSON (the
+     * device-not-found 404 returns plain text) and the queue adapter maps 404
+     * to NOT_FOUND instead of throwing (plan Task 4 cancel ruling).
+     */
+    public ResponseEntity<String> exchangeRaw(String path, HttpMethod method, JsonNode body) {
+        try {
+            return doExchangeRaw(path, method, body, false);
+        } catch (TbUnauthorizedException e) {
+            log.info("[TB] 401 received, re-login and replay once: {}", path);
+            return doExchangeRaw(path, method, body, true);
+        }
+    }
+
+    private ResponseEntity<String> doExchangeRaw(String path, HttpMethod method, JsonNode body, boolean forceRelogin) {
         String token = getToken(forceRelogin);
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.set("X-Authorization", "Bearer " + token);
             if (body != null) headers.setContentType(MediaType.APPLICATION_JSON);
-            ResponseEntity<String> resp = rest.exchange(
+            return rest.exchange(
                     properties.getBaseUrl() + path, method, new HttpEntity<>(body, headers), String.class);
-            return objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
         } catch (HttpStatusCodeException e) {
             if (e.getStatusCode().value() == 401) {
                 throw new TbUnauthorizedException(e);
             }
-            throw new IllegalStateException("TB call failed: " + path + " -> " + e.getStatusCode(), e);
+            throw new TbHttpException("TB call failed: " + path + " -> " + e.getStatusCode(),
+                    e.getStatusCode().value(), e.getResponseBodyAsString(), e);
         } catch (Exception e) {
             if (e instanceof TbUnauthorizedException) throw (TbUnauthorizedException) e;
             throw new IllegalStateException("TB call failed: " + path, e);

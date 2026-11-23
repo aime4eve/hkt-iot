@@ -23,6 +23,12 @@ spring:
         telemetryFrame-out-0:
           destination: ${DEVICEHUB_TELEMETRY_TOPIC:DEVICEHUB_TELEMETRY_FRAME}
           content-type: application/json
+        # NOTIFY_REQUEST (plan Task 10, spec §5.6): the L2 notification center
+        # (l2/svc-suite#2) consumes this topic; destination reads the same
+        # devicehub.alarm.notify-topic key declared below — single config point.
+        notifyRequest-out-0:
+          destination: ${devicehub.alarm.notify-topic:NOTIFY_REQUEST}
+          content-type: application/json
 
 devicehub:
   tb:
@@ -43,7 +49,7 @@ devicehub:
     mapping-backup-dir: ${TB_MAPPING_BACKUP_DIR:data/oc-backups}
   ns:
     enabled: ${NS_ENABLED:false}
-    base-url: ${NS_BASE_URL:http://172.17.201.15:8080}
+    base-url: ${NS_BASE_URL:http://172.17.201.15}
     username: ${NS_USERNAME:}
     password: ${NS_PASSWORD:}
     org-id: ${NS_ORG_ID:1}
@@ -94,6 +100,33 @@ devicehub:
     summary-cache-ms: ${DEVICEHUB_QUALITY_SUMMARY_CACHE_MS:60000}
     summary-window-hours: ${DEVICEHUB_QUALITY_SUMMARY_WINDOW_HOURS:48}
     gap-threshold-ms: ${DEVICEHUB_QUALITY_GAP_MS:1200000}
+  # 下行命令模块（工单①，plan Task 6）：Reaper 状态同步 + ACK 窗口地板。
+  # 本组全部有默认值，Nacos 不动（对齐 quality 组）；单实例假设（plan P-3）。
+  commands:
+    ack-window-floor-seconds: ${DEVICEHUB_COMMANDS_ACK_WINDOW_FLOOR_S:1800}
+    reaper:
+      enabled: ${DEVICEHUB_COMMANDS_REAPER_ENABLED:true}
+      interval-ms: ${DEVICEHUB_COMMANDS_REAPER_INTERVAL_MS:30000}
+      initial-delay-ms: ${DEVICEHUB_COMMANDS_REAPER_INITIAL_DELAY_MS:30000}
+    # ACK 匹配（工单① plan Task 7）：默认关闭——ACK 帧是否以 dataHex 进遥测通道
+    # 属 M0 证据点 c，未定案前窗口到期一律 UNACKED；开启仅改配置无需改码。
+    ack-matching:
+      enabled: ${DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED:false}
+  # 告警事件（工单① plan Task 10，spec §5.6 v3.1 收缩版）：落库 alarm_events
+  # + 发布 NOTIFY_REQUEST；触达归 L2 svc-base 通知中心（l2/svc-suite#2）。
+  # 本组全部有默认值，Nacos 不动（对齐 quality/commands 组）。
+  alarm:
+    notify-topic: ${DEVICEHUB_ALARM_NOTIFY_TOPIC:NOTIFY_REQUEST}
+    notify-enabled: ${DEVICEHUB_ALARM_NOTIFY_ENABLED:true}
+    aggregate-window-seconds: ${DEVICEHUB_ALARM_AGG_WINDOW_S:60}
+    aggregate-threshold: ${DEVICEHUB_ALARM_AGG_THRESHOLD:10}
+    # 设备静默与健康监控（工单① plan Task 11，spec §5.6 事件源矩阵）：
+    # 静默窗 = max(interval-multiplier × expected_report_interval_seconds,
+    # silence-floor-hours)；语义去重窗沿用 silence-floor-hours（裁决只留三个
+    # 键，同涨同落：抬高 floor 即同步推迟重告）。本组全部有默认值。
+    silence-floor-hours: ${DEVICEHUB_ALARM_SILENCE_FLOOR_H:6}
+    interval-multiplier: ${DEVICEHUB_ALARM_INTERVAL_MULTIPLIER:3}
+    integration-failure-threshold: ${DEVICEHUB_ALARM_INTEGRATION_FAILURE_THRESHOLD:10}
 
 management:
   endpoints:
