@@ -21,10 +21,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * Normalizes ThingsBoard timeseries (REST pages and WS points) into
  * {@link TelemetryFrame} events.
  * <p>
- * Same-frame rule (parking NIX-80): result and dataHex are two keys of one
- * physical frame. result frames with decodeStatus=true are authoritative; a
- * dataHex point within 2s of a result frame is the same frame and is skipped.
- * A dataHex point further away is a result-less frame and is published raw.
+ * Same-frame rule (parking NIX-80, hex attachment per l1/hkt-iot#2): result
+ * and dataHex are two keys of one physical frame. result frames with
+ * decodeStatus=true are authoritative; a dataHex point within 2s is the same
+ * frame and its raw hex is attached to the result frame (REST) or carried by
+ * a same-frameId completion event (WS, when the hex arrives after the result
+ * was already published — consumers dedup by frameId, the AckMatcher reads
+ * the hex). A dataHex point further away is a result-less frame and is
+ * published raw. The raw hex is always carried when TB stores it: ACK frames
+ * decode to empty properties, so the hex is the only matchable form.
  * <p>
  * Fault tolerance (livestock NIX-179): frames that cannot be decoded (e.g. a
  * modified TB rule chain saving decodeStatus:false results) are reported as
@@ -36,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class TbFrameNormalizer {
 
     static final long SAME_FRAME_WINDOW_MS = 2000;
-    private static final long WS_CACHE_RETENTION_MS = 30_000;
+    static final long WS_CACHE_RETENTION_MS = 30_000;
 
     private final ObjectMapper objectMapper;
 
@@ -44,6 +49,33 @@ public class TbFrameNormalizer {
     private final Map<String, TreeMap<Long, Boolean>> recentResultTs = new ConcurrentHashMap<>();
     /** WS only: transport points (rssi/snr/downLinkGateway) awaiting their frame. */
     private final Map<String, TreeMap<Long, Map<String, Object>>> recentTransport = new ConcurrentHashMap<>();
+    /** WS only: recent raw hex points per device, attached to neighboring result frames (l1/hkt-iot#2). */
+    private final Map<String, TreeMap<Long, String>> recentHex = new ConcurrentHashMap<>();
+    /** WS only: result frames already published, for the same-frameId hex completion event. */
+    private final Map<String, TreeMap<Long, PendingResult>> recentResultFrames = new ConcurrentHashMap<>();
+
+    /**
+     * A result frame this instance already published, eligible for exactly
+     * one hex completion: a later dataHex point inside the same-frame window
+     * is republished with the same frameId/ts/properties/transport plus the
+     * hex (l1/hkt-iot#2 — consumers dedup by frameId, the AckMatcher needs
+     * the hex). Result frames that already attached their hex at emit time
+     * are recorded completed so they never emit a completion.
+     */
+    static final class PendingResult {
+        final long ts;
+        final Map<String, Object> properties;
+        final Map<String, Object> transport;
+        boolean completed;
+
+        PendingResult(long ts, Map<String, Object> properties, Map<String, Object> transport,
+                      boolean completed) {
+            this.ts = ts;
+            this.properties = properties;
+            this.transport = transport;
+            this.completed = completed;
+        }
+    }
 
     public TbFrameNormalizer(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
@@ -82,7 +114,11 @@ public class TbFrameNormalizer {
 
         List<TelemetryFrame> frames = new ArrayList<>();
         for (Map.Entry<Long, Map<String, Object>> entry : resultFrames.entrySet()) {
-            frames.add(buildFrame(device, entry.getKey(), entry.getValue(), null,
+            // l1/hkt-iot#2: attach the nearest unused raw hex (ACK frames
+            // decode to empty properties — the raw hex is the only matchable
+            // form of a frame). One hex point attaches to at most one result.
+            String attachedHex = takeHexNearby(hexFrames, entry.getKey());
+            frames.add(buildFrame(device, entry.getKey(), entry.getValue(), attachedHex,
                     transport.get(entry.getKey())));
         }
         for (Map.Entry<Long, String> entry : hexFrames.entrySet()) {
@@ -106,8 +142,11 @@ public class TbFrameNormalizer {
     /**
      * Normalize one WS latest-value point. Returns empty for transport-only
      * points (rssi/snr/downLinkGateway are cached and attached to the frame
-     * sharing their ts) and for dataHex points suppressed by the 2s same-frame
-     * window.
+     * sharing their ts) and for dataHex points suppressed by the 2s
+     * same-frame window (hex already attached at result-emit time, or a
+     * duplicate hex after the frame's one completion was spent). A dataHex
+     * point arriving after its result frame yields the same-frameId
+     * completion event carrying the raw hex (l1/hkt-iot#2).
      */
     public Optional<TelemetryFrame> normalizeWsPoint(DeviceRef device, String key, long ts,
                                                      JsonNode value) {
@@ -124,12 +163,26 @@ public class TbFrameNormalizer {
                     return Optional.empty();
                 }
                 rememberResultTs(device.tbDeviceId(), ts);
-                return Optional.of(buildFrame(device, ts, properties, null,
-                        takeTransport(device.tbDeviceId(), ts)));
+                Map<String, Object> transport = takeTransport(device.tbDeviceId(), ts);
+                // l1/hkt-iot#2: attach a hex point that arrived first, and
+                // register the published frame for one hex completion event
+                // when instead the hex arrives later.
+                String hex = takeCachedHex(device.tbDeviceId(), ts);
+                rememberResultFrame(device.tbDeviceId(), ts, properties, transport, hex != null);
+                return Optional.of(buildFrame(device, ts, properties, hex, transport));
             }
             case "dataHex" -> {
                 String hex = value.asText();
                 if (hex == null || hex.isBlank()) return Optional.empty();
+                cacheHex(device.tbDeviceId(), ts, hex);
+                PendingResult pending = takePendingResult(device.tbDeviceId(), ts);
+                if (pending != null) {
+                    // Same-frameId completion: same ts/properties/transport
+                    // as the already-published result frame, plus this hex.
+                    // Consumers dedup by frameId; the AckMatcher reads it.
+                    return Optional.of(buildFrame(device, pending.ts, pending.properties, hex,
+                            pending.transport));
+                }
                 if (hasRecentResult(device.tbDeviceId(), ts)) {
                     return Optional.empty();
                 }
@@ -248,6 +301,79 @@ public class TbFrameNormalizer {
             if (floor != null && ts - floor <= SAME_FRAME_WINDOW_MS) return true;
             Long ceiling = set.ceilingKey(ts);
             return ceiling != null && ceiling - ts <= SAME_FRAME_WINDOW_MS;
+        }
+    }
+
+    /**
+     * Nearest raw hex point within the same-frame window (floor first, then
+     * ceiling — the {@link #hasFrameNearby} lookup), removed when taken so
+     * one hex point attaches to at most one result frame.
+     */
+    private static String takeHexNearby(TreeMap<Long, String> hexFrames, long ts) {
+        Long floor = hexFrames.floorKey(ts);
+        if (floor != null && ts - floor <= SAME_FRAME_WINDOW_MS) {
+            return hexFrames.remove(floor);
+        }
+        Long ceiling = hexFrames.ceilingKey(ts);
+        if (ceiling != null && ceiling - ts <= SAME_FRAME_WINDOW_MS) {
+            return hexFrames.remove(ceiling);
+        }
+        return null;
+    }
+
+    /** WS hex cache write; prunes like every other WS cache (30s retention). */
+    private void cacheHex(String tbDeviceId, long ts, String hex) {
+        TreeMap<Long, String> byTs = recentHex.computeIfAbsent(tbDeviceId, k -> new TreeMap<>());
+        synchronized (byTs) {
+            byTs.put(ts, hex);
+            prune(byTs);
+        }
+    }
+
+    private String takeCachedHex(String tbDeviceId, long ts) {
+        TreeMap<Long, String> byTs = recentHex.get(tbDeviceId);
+        if (byTs == null) return null;
+        synchronized (byTs) {
+            return takeHexNearby(byTs, ts);
+        }
+    }
+
+    /** Registers a published result frame; already-with-hex frames are recorded completed. */
+    private void rememberResultFrame(String tbDeviceId, long ts, Map<String, Object> properties,
+                                     Map<String, Object> transport, boolean attachedHex) {
+        TreeMap<Long, PendingResult> byTs =
+                recentResultFrames.computeIfAbsent(tbDeviceId, k -> new TreeMap<>());
+        synchronized (byTs) {
+            byTs.put(ts, new PendingResult(ts, properties, transport, attachedHex));
+            prune(byTs);
+        }
+    }
+
+    /**
+     * Nearest unfinished result frame within the same-frame window, marked
+     * completed when taken — one completion per frame. Completed (or
+     * already-with-hex) frames return null so the caller falls through to
+     * the existing suppression rule.
+     */
+    private PendingResult takePendingResult(String tbDeviceId, long ts) {
+        TreeMap<Long, PendingResult> byTs = recentResultFrames.get(tbDeviceId);
+        if (byTs == null) return null;
+        synchronized (byTs) {
+            PendingResult best = null;
+            long bestDelta = Long.MAX_VALUE;
+            for (Map.Entry<Long, PendingResult> entry : byTs.subMap(
+                    ts - SAME_FRAME_WINDOW_MS, true, ts + SAME_FRAME_WINDOW_MS, true).entrySet()) {
+                PendingResult pending = entry.getValue();
+                if (pending.completed) continue;
+                long delta = Math.abs(entry.getKey() - ts);
+                if (delta < bestDelta) {
+                    bestDelta = delta;
+                    best = pending;
+                }
+            }
+            if (best == null) return null;
+            best.completed = true;
+            return best;
         }
     }
 

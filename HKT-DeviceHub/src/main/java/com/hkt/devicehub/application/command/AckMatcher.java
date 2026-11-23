@@ -63,8 +63,11 @@ import static com.hkt.devicehub.domain.model.DeviceCommandStatus.SENT;
  * row the frame is ignored with a single INFO line. Cross-command
  * concurrent in-flight commands are a declared precision loss (supersede
  * keeps same-command in-flight rows to one; firmware F3 ACK echo is the
- * future exact fix). The same physical frame arrives twice (WS + REST
- * backfill) with the same frameId — a bounded LRU dedups it here.</p>
+ * future exact fix). The same physical frame arrives multiple times with the
+ * same frameId (WS + REST backfill double delivery, plus the WS hex
+ * completion event — l1/hkt-iot#2): a bounded LRU dedups them here, and the
+ * completion event doubles as the matchable form of an ACK frame when the
+ * WS result point (hex-less) was seen first.</p>
  *
  * <p><b>Transition and write-back</b> (spec §5.1/§5.5): the SENT → ACKED
  * write goes through the repository CAS (status re-checked atomically).
@@ -153,11 +156,12 @@ public class AckMatcher {
     }
 
     /**
-     * Parses the raw uplink hex. Frames without a valid dataHex (e.g.
-     * authoritative result frames carry decoded properties instead) parse as
-     * null — not a match (spec §5.3: the ACK frame must arrive as uplink
-     * dataHex; M0 evidence point c). Parse failure is treated as "not a
-     * match", never as a matcher failure.
+     * Parses the raw uplink hex. The ACK frame is the "decoded successfully
+     * but properties empty" frame, so it is matchable only because the
+     * normalizer attaches the raw hex to every decoded frame (l1/hkt-iot#2
+     * — REST attachment or the WS same-frameId completion event). Frames
+     * without a valid dataHex parse as null — not a match. Parse failure is
+     * treated as "not a match", never as a matcher failure.
      */
     private byte[] uplinkBytes(TelemetryFrame frame) {
         String dataHex = frame.dataHex();

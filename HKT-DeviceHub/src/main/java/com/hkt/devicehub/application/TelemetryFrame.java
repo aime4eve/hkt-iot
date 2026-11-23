@@ -18,7 +18,8 @@ import java.util.Map;
  * @param tbDeviceId ThingsBoard device UUID (string form)
  * @param ts         frame timestamp in epoch millis (TB timeseries ts)
  * @param properties decoded payload properties (authoritative result frames)
- * @param dataHex    raw uplink hex, present when no authoritative result exists
+ * @param dataHex    raw uplink hex; always carried when TB stores it (including
+ *                   authoritative result frames — l1/hkt-iot#2), absent otherwise
  * @param rssi       transport metadata, may be null
  * @param snr        transport metadata, may be null
  * @param gatewayId  downlink/uplink gateway id reported by TB, may be null
