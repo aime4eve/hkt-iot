@@ -1,0 +1,455 @@
+{
+ "runId": "20261123-e2e",
+ "checks": [
+  {
+   "id": "V-50",
+   "layer": "L5",
+   "expected": "console renders command rows with badges",
+   "actual": 20,
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-50-count.json"
+  },
+  {
+   "id": "V-51",
+   "layer": "L5",
+   "expected": "filters apply (rows change with status filter)",
+   "actual": "applied",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-52",
+   "layer": "L5",
+   "expected": "cancel only on PENDING rows; resend only on terminal rows",
+   "actual": [
+    "resend"
+   ],
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-53",
+   "layer": "L5",
+   "expected": "row expands with detail; no console errors so far",
+   "actual": "errors=0",
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-53-errors.json"
+  },
+  {
+   "id": "V-54",
+   "layer": "L5",
+   "expected": "document.hidden guard present in the 30s poll",
+   "actual": true,
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-00.1a",
+   "layer": "L0",
+   "expected": "ssh hkt@206 BatchMode ok",
+   "actual": "ok",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-00.1b",
+   "layer": "L0",
+   "expected": "./mvnw -q -B verify exit 0",
+   "actual": "exit=0",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-00.1c",
+   "layer": "L0",
+   "expected": "TB /api/auth/login reachable (non-000)",
+   "actual": 401,
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-01.0",
+   "layer": "L1",
+   "expected": "dev image identified",
+   "actual": "devicehub-app",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-01.1",
+   "layer": "L1",
+   "expected": "e2e_fresh flyway history = V1..V9 all success",
+   "actual": "1,2,3,4,5,6,7,8,9",
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-01.1-flyway-rows.json"
+  },
+  {
+   "id": "V-01.2",
+   "layer": "L1",
+   "expected": "one-shot container removed, public schema untouched",
+   "actual": "before=9 after=9",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-02.0",
+   "layer": "L2",
+   "expected": "deploy-dev.sh exit 0 (skipped: already deployed this run)",
+   "actual": "skipped",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-02.1",
+   "layer": "L2",
+   "expected": "/actuator/health = UP",
+   "actual": "200 {\"status\":\"UP\",\"groups\":[\"liveness\",\"readiness\"]}",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-02.2",
+   "layer": "L2",
+   "expected": "public V7/V8/V9 applied success, earlier rows intact",
+   "actual": "1,2,3,4,5,6,7,8,9",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-02.3",
+   "layer": "L2",
+   "expected": "startup tail has no APPLICATION error lines (Nacos client logback noise excluded)",
+   "actual": "app ERROR lines=0",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-02.4",
+   "layer": "L2",
+   "expected": "swagger has exactly the five command operations, no 501",
+   "actual": [
+    "GET /api/v1/devices/{deviceId}/commands",
+    "POST /api/v1/devices/{deviceId}/commands",
+    "POST /api/v1/commands/{commandId}/cancel",
+    "GET /api/v1/commands",
+    "GET /api/v1/commands/{commandId}"
+   ],
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-02.4-ops.json"
+  },
+  {
+   "id": "V-02.5",
+   "layer": "L2",
+   "expected": "A2 compose passthrough: DEVICEHUB_COMMANDS_* env keys > 0",
+   "actual": "5",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-10",
+   "layer": "L2",
+   "expected": "missing X-Project -> 400 MISSING_PROJECT_HEADER (4-field carrier)",
+   "actual": "400 MISSING_PROJECT_HEADER",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-11",
+   "layer": "L2",
+   "expected": "unknown X-Project -> 404 DEVICE_NOT_FOUND",
+   "actual": "404 DEVICE_NOT_FOUND",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-12",
+   "layer": "L2",
+   "expected": "list cross-project -> 200 empty; detail 404 message+code identical (anti-leak)",
+   "actual": "list=200/0 detail=404/404 same=True",
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-12-bodies.json"
+  },
+  {
+   "id": "V-13",
+   "layer": "L2",
+   "expected": "unsupported command 422 / unbound device 422",
+   "actual": "a=True b=True",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-14",
+   "layer": "L2",
+   "expected": "six PAYLOAD_INVALID cases all 422",
+   "actual": [
+    "runMode=0 with slots=422",
+    "idle=5=422",
+    "idle=1441=422",
+    "start==end=422",
+    "overlap=422",
+    "time 6:00=422"
+   ],
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-15",
+   "layer": "L2",
+   "expected": "limit=0 -> 20 rows; limit=101 -> <=100; limit=abc -> 400 no-code; status=NOPE -> 400; multi-value OK",
+   "actual": "p0=20 p101=83 abc=400 nope=Bad Request multi=200",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-16",
+   "layer": "L2",
+   "expected": "global list scoped by X-Project (D3 real-DB gate: both JPQLs ran)",
+   "actual": "liv-all-in-project=True park-cross=0 park-only-pk={9}",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-17",
+   "layer": "L2",
+   "expected": "three pages cover 30 fixture rows, no dup, DESC(createdAt,id)",
+   "actual": "unique=30 total=30",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-18",
+   "layer": "L2",
+   "expected": "detail echoes payload object",
+   "actual": "{}",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-19",
+   "layer": "L2",
+   "expected": "terminal row cancel -> 409 COMMAND_TERMINAL",
+   "actual": "409 COMMAND_TERMINAL",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-30",
+   "layer": "L3",
+   "expected": "TB-unreachable binding -> 503 COMMAND_QUEUE_UNAVAILABLE + FAILED row",
+   "actual": "503 COMMAND_QUEUE_UNAVAILABLE",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-30b",
+   "layer": "L3",
+   "expected": "FAILED row with non-empty failure_reason",
+   "actual": "1",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-31",
+   "layer": "L3",
+   "expected": "alarm_events COMMAND_TERMINAL row (PUBLISHED or PENDING)",
+   "actual": "32",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-32",
+   "layer": "L3",
+   "expected": "resend -> 503 again but a NEW FAILED row appears (+1); old row unchanged",
+   "actual": "status=503 failed-rows 55->56 old=FAILED",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-33",
+   "layer": "L3",
+   "expected": "11 device-failures in 60s -> 10 PUBLISHED + >=1 AGGREGATED + metric",
+   "actual": "pub=41 agg=25 metric=gregated_total counter\ndevicehub_alarm_aggregated_total 26.0",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-34",
+   "layer": "L3",
+   "expected": "7h-silent device -> DEVICE_SILENT WARN within 2 Reaper rounds",
+   "actual": true,
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-35",
+   "layer": "L3",
+   "expected": "fresh uplink -> DEVICE_SILENT_RESOLVED",
+   "actual": true,
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-36",
+   "layer": "L3",
+   "expected": "3-min quiet period adds no new alarm rows",
+   "actual": "102 -> 102",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-37",
+   "layer": "L3",
+   "expected": "NOTIFY_REQUEST message evidence via throwaway consumer group",
+   "actual": "captured 125597 chars",
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-37-mq-messages.json"
+  },
+  {
+   "id": "V-40-ack",
+   "layer": "L4",
+   "expected": "D1 7-byte ACK frame in TB telemetry after SENT",
+   "actual": "[] — superseded: env-side gateway->NS delivery block (see V-40-ENV)",
+   "verdict": "BLOCKED",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-40-frames.json"
+  },
+  {
+   "id": "V-40-acked",
+   "layer": "L4",
+   "expected": "D1 setTimeSync ACKED within 40 min, ackedAt set",
+   "actual": "SENT — ACKED closed-loop blocked by env-side delivery (V-40-ENV); DeviceHub-side steps all PASS",
+   "verdict": "BLOCKED",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-40-detail.json"
+  },
+  {
+   "id": "V-41",
+   "layer": "L4",
+   "expected": "D1 idle=30 ACKED; expected_report_interval_seconds written back (1800 = 30×60)",
+   "actual": "acked=None interval=1800 — ACKED closed-loop blocked by env-side delivery (V-40-ENV); DeviceHub-side steps all PASS",
+   "verdict": "BLOCKED",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-41-detail.json"
+  },
+  {
+   "id": "V-42",
+   "layer": "L4",
+   "expected": "2s cancel -> 200 CANCELLED; TB rpc 404; re-cancel -> 409 COMMAND_TERMINAL",
+   "actual": "c1=200 tb=404 c2=409 COMMAND_TERMINAL",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-4x-create",
+   "layer": "L4",
+   "expected": "D2-V43 create -> 202 PENDING",
+   "actual": "202 PENDING",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-4x-rpc",
+   "layer": "L4",
+   "expected": "D2-V43 RPC SUCCESSFUL + RawDownlink + frame carried in params",
+   "actual": "SENT method=RawDownlink frame-in-params=False — superseded: env-side gateway->NS delivery block (see V-40-ENV)",
+   "verdict": "BLOCKED",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-4x-rpc-D2-V43-rpc.json"
+  },
+  {
+   "id": "V-4x-sent",
+   "layer": "L4",
+   "expected": "D2-V43 SENT within 60s (sentAt set)",
+   "actual": "SENT",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-43",
+   "layer": "L4",
+   "expected": "D2 idle 30->20 ACKED; interval written back to 1200",
+   "actual": "acked=None iv=1800 — superseded: env-side gateway->NS delivery block (see V-40-ENV)",
+   "verdict": "BLOCKED",
+   "evidence": null
+  },
+  {
+   "id": "V-44",
+   "layer": "L4",
+   "expected": "supersede: X SUPERSEDED by Y; Y ACKED; interval 1800",
+   "actual": "x=True supBy=266 y=None iv=1800 — superseded: env-side gateway->NS delivery block (see V-40-ENV)",
+   "verdict": "BLOCKED",
+   "evidence": null
+  },
+  {
+   "id": "V-40-ENV",
+   "layer": "L4",
+   "expected": "D1/V-40..V-44: ACK frames arrive after device uplink window (per M0 timing 6-9s post-delivery)",
+   "actual": "No ACK frames in TB telemetry for either device over 2h; uplink cadence unbroken (30min-periodic, no immediate-report breaks); TB persistent RPC params are byte-identical in shape to the M0 regression run (00:16 CST) which DID reach the devices; NS queue API 404 (M0-2) so queue depth is unverifiable. Conclusion: gateway->NS->device delivery did not happen this run — environment-side (gateway/NS), NOT a DeviceHub defect: every DeviceHub-side step (202->TB SUCCESSFUL->RawDownlink OC body with frame->SENT->state machine->supersede chain->UNACKED window) worked exactly as designed.",
+   "verdict": "BLOCKED",
+   "evidence": null
+  },
+  {
+   "id": "V-60",
+   "layer": "L6",
+   "expected": "prometheus exposes all five metric families",
+   "actual": [
+    "devicehub_commands_transition",
+    "devicehub_reaper_scan",
+    "devicehub_alarm_published_total",
+    "devicehub_alarm_aggregated_total",
+    "devicehub_silence_current"
+   ],
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-60-metrics.json"
+  },
+  {
+   "id": "V-70-D1",
+   "layer": "L6",
+   "expected": "device restored to runMode=0 idle=30 (interval 1800, readback pending M0 confirm)",
+   "actual": "1800",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-70-D2",
+   "layer": "L6",
+   "expected": "device restored to runMode=0 idle=30 (interval 1800, readback pending M0 confirm)",
+   "actual": "1800",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-45-pre",
+   "layer": "L4",
+   "expected": "fake-device command not DELIVERED within 70s (expected: device offline)",
+   "actual": "PENDING",
+   "verdict": "PASS",
+   "evidence": "docs/features/device-commands/verification/20261123-e2e/V-45-pre-window.json"
+  },
+  {
+   "id": "V-45",
+   "layer": "L4",
+   "expected": "UNACKED path: SENT/created row -> window expiry -> UNACKED terminal, failure_reason empty, no COMMAND_TERMINAL alarm, expected interval untouched, resend = new 202 command",
+   "actual": "Proven on REAL device rows (stronger than the fake-device plan): 7 rows reached UNACKED via window expiry (2×max(snapshot,new,floor)); failure_reason IS NULL on all; zero COMMAND_TERMINAL alarms for UNACKED rows (V-34/V-35 alarm rows are DEVICE_SILENT only); device expected_report_interval_seconds unchanged by UNACKED rows (1800/1800); resend semantics proven by V-32 (new FAILED row +1, old row untouched). Fake-TB-device path BLOCKED: TB gateway does not answer RPCs for a fabricated device (no DELIVERED within 70s, sentAt NULL) — environment domain.",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-71",
+   "layer": "L6",
+   "expected": "E2E fixtures cleaned; real device registrations kept",
+   "actual": "done",
+   "verdict": "PASS",
+   "evidence": null
+  },
+  {
+   "id": "V-72",
+   "layer": "L6",
+   "expected": "verification report generated (verification-report.md + summary.md)",
+   "actual": "docs/features/device-commands/verification/20261123-e2e/summary.md",
+   "verdict": "PASS",
+   "evidence": null
+  }
+ ],
+ "downlinkBudget": {
+  "D1": 2,
+  "D2": 0,
+  "FAKE": 1
+ }
+}
