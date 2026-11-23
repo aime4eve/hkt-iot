@@ -37,6 +37,32 @@ for uid, approved in state.items():
 if not ok:
     fails.append("no maintainer approval (non-author /approve)")
 
+# gate 3: user device-test gate for high-risk MRs (branch protection cannot express this on CE).
+# A high-risk MR = labeled `risk::high` (downlink framing / telemetry contract / rule chains /
+# anything that changes device-visible behavior). It may merge only after the user repeats the
+# acceptance list on real devices and confirms with a non-author `/tested` note (a `/untested`
+# note withdraws it; latest state wins, same pattern as gate 2).
+labels = mr.get("labels") or []
+if any(l == "risk::high" for l in labels):
+    tested = {}
+    for n in notes:
+        body = n.get("body") or ""
+        if n.get("system"):
+            continue  # /tested is a plain note typed by the user; GitLab emits no system note for it
+        low = body.lower()
+        if "/tested" in low and "/untested" not in low:
+            tested[n["author"]["id"]] = True
+        elif "/untested" in low:
+            tested[n["author"]["id"]] = False
+    ok_tested = False
+    for uid, t in tested.items():
+        if t and uid != author:
+            if get(f"/members/all/{uid}").get("access_level", 0) >= 40:
+                ok_tested = True; break
+    if not ok_tested:
+        fails.append("risk::high MR requires user device test: non-author /tested note missing "
+                     "(run the acceptance list on the dev console + real device, then /tested)")
+
 if fails:
     print("MR GATES FAILED:")
     for f in fails: print(" -", f)

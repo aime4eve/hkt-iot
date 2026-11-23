@@ -108,5 +108,6 @@ DeviceHub ──TB REST RPC──▶ TB 规则引擎
 | 23:52 | TB 服务端执行补丁脚本（`/api/ruleChain/testScript`，Nashorn） | `RawDownlink` 原样放行、非法帧不放行；workMode=0 → `686B7400013900…00001E`（21 字节）；workMode=1、Heartbeat 与基线一致 |
 | 23:53 | `apply.py apply` | 规则链 `ab4b7b50…` version **30 → 31**，18 节点中仅 #10「编码器」变化，connections 不变；快照 `snapshots/metadata.v31-2026-11-22.json` |
 | 11-23 00:16–00:21 | 真机回归（两台 GAT-100，经 TB RPC，method=`RawDownlink`，发 0x80） | **通过**：下行主题收到完整帧 2/2；设备1 开窗后 6.7 s 回 ACK `686B7400F8FFFF`、23 s 后即时上报；设备2 8.4 s 回 ACK `686B740044FFFF`、24 s 后即时上报；TB 历史 6 帧可查 |
+| 11-23 11:57–14:19 | **F1 双时段判决实验**（设备 00956906000fb9e3，经 dev DeviceHub API #276/#277/#278 + NS broker 旁听 `/tmp/f1watch.log`） | **分支A 成立：双时段生效**——时段内 10 分钟节奏实测（12:58:00→13:08:55→13:18:55，gap 598.1s/599.8s）；时段结束回落 idle=30（14:19:48 回读 runMode=0 idle=30）；附带定案 **ACK≠生效**（13:29:37 直发非法配置帧，设备 13:49:06 回 ACK 但回读不变、无即时上报）；三命令全 ACKED（#276 04:14:58Z / #277 04:15:36Z / #278 06:19:27Z） |
 
 回滚：`python3 apply.py rollback`（仅在 live 脚本仍为 patched 时执行，恢复 baseline，版本号再 +1）。
