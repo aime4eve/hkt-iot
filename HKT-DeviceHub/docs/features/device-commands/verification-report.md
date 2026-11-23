@@ -73,7 +73,17 @@ V-45（假设备 UNACKED）：见 §四（运行中回填）。
 
 **下游兼容核查（只读）**：livestock `DeviceHubChannelConsumer`——ACK 帧（properties 空 + dataHex）会多走一次 `decodeDataHexFallback`，7 字节 ACK 解不出 readings → 仍按 "undecodable frame" WARN 丢弃，无数据写入（与修复前行为一致）；正常帧的补全事件按 `(device_id, report_time)` 去重。parking `DeviceHubChannelConsumer`——properties 优先，ACK 帧 fallback `ParkingTlvParser.parseHex` 返回 null → `recordParseFailure`+ACK 丢弃，无数据写入；补全事件由 `TelemetryDedupApplicationService` 按 frameId 去重。两下游均无重复写入、无新失败路径。
 
-**验证（V-80~V-84，设备 57）**：见 `docs/features/device-commands/verification/20261123-ack/`（本节验证执行后回填结果）。
+**验证（V-80~V-84，设备 57，2026-11-23 11:02 窗口）**：证据 `docs/features/device-commands/verification/20261123-ack/`。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| V-83 TB 三帧 | ✅ 周期帧 03:03:24 / **ACK 帧 `686b740061ffff`（7 字节，properties={}）03:03:39** / 即时上报 03:03:50；第 4 帧 03:04:09 = 0x80 生效触发的 GPS 上报 | `v83-tb-frames-window1102.json`、`v83-summary.md` |
+| V-82 侧证（恢复 idle=30） | ✅ **`[AckMatcher] command 274 (device 57): ACKED at 03:03:39.117Z (elapsed 1213s)`** + `expected_report_interval_seconds ← 1800s`——ACK 帧识别→CAS→列级回写全链逐毫秒闭环，与 ACK 帧 ts 完全一致 | dev 容器日志（`chain.log`） |
+| V-80 setTimeSync（#272） | ⚠ 命令生效（03:04:09 GPS 帧为证）但其 **ACK 帧未出现在 TB**（ACK 上行丢失，设备/无线层，非本修复范围）；因 sentAt 晚于 #274 23ms，FIFO-最旧归属把第一个 ACK 记到 #274（MR !4 B3 裁决的设计行为）；行按 Reaper 既有规则窗口到期转 UNACKED，不处理 | TB 帧清单 |
+| V-81 idle=20（#275） | ⚠ 未闭环：#273 原行被 #274 按 spec §5.1 同命令在途 supersede 作废（设计行为）→ 补发 #275；但其 ACK 窗口按创建时 `expectedIntervalAtCreation=1800` 计 1 小时，12:05 到期时 NS 投递尚未发生（用户于 11:57 启动 F1 双时段判决实验接管设备 57，#275 的下发让位）→ Reaper 按既有规则判 UNACKED（终态不复活）。**该 UNACKED 属窗口语义正确工作，非本修复缺陷**（修复目标已由 #274 实证）；设备恢复 idle=30 由 F1 实验收尾代管（自带 restore+回读检查，watcher `/tmp/f1watch.log` 至 ~14:30） | `chain.log`、`resume.log`、`/tmp/f1watch.log` |
+| V-84 旧行不回溯 | ✅ #261/#262/#266/#269（UNACKED）、#270（SUPERSEDED）等历史行状态未因本修复变化；#269 已由 Reaper 按既有规则转 UNACKED；设备 56 的 #271（非本会话创建，SENT 在途）一并观察 | `v84-commands-snapshot-device5*.json` |
+
+执行注记：验证期间 macOS 系统卷满（ENOSPC）导致链式脚本 stdout 不可靠，stage 1 后改为手动接力轮询（脚本已提交为可复现资产）；#275 的 ACK 预计归给窗口内最旧 SENT 行 #272（弱归属声明精度损失，spec §5.3）——如实记录。
 
 ## 五、下行帧清单
 
