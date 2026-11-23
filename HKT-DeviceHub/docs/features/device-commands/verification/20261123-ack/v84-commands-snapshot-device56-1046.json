@@ -1,0 +1,54 @@
+{
+ "deviceId": 56,
+ "total": 6,
+ "rows": [
+  {
+   "id": 271,
+   "command": "setTimeSync",
+   "status": "SENT",
+   "createdAt": "2026-11-23T02:32:03.884312Z",
+   "sentAt": "2026-11-23T02:32:10.375206Z",
+   "ackedAt": null
+  },
+  {
+   "id": 269,
+   "command": "setReportConfig",
+   "status": "UNACKED",
+   "createdAt": "2026-11-23T01:38:08.610310Z",
+   "sentAt": "2026-11-23T01:38:31.833058Z",
+   "ackedAt": null
+  },
+  {
+   "id": 263,
+   "command": "setTimeSync",
+   "status": "CANCELLED",
+   "createdAt": "2026-11-22T19:16:54.060990Z",
+   "sentAt": null,
+   "ackedAt": null
+  },
+  {
+   "id": 262,
+   "command": "setReportConfig",
+   "status": "UNACKED",
+   "createdAt": "2026-11-22T18:36:44.368756Z",
+   "sentAt": "2026-11-22T18:36:48.139547Z",
+   "ackedAt": null
+  },
+  {
+   "id": 261,
+   "command": "setTimeSync",
+   "status": "UNACKED",
+   "createdAt": "2026-11-22T17:56:40.335922Z",
+   "sentAt": "2026-11-22T17:56:41.269859Z",
+   "ackedAt": null
+  },
+  {
+   "id": 259,
+   "command": "setTimeSync",
+   "status": "SUPERSEDED",
+   "createdAt": "2026-11-22T17:52:50.853428Z",
+   "sentAt": "2026-11-22T17:53:10.724549Z",
+   "ackedAt": null
+  }
+ ]
+}

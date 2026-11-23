@@ -284,11 +284,60 @@ class AckMatcherTest {
         verifyNoInteractions(deviceRepository);
     }
 
+    // ------------------------------------- normalizer-integration test (l1/hkt-iot#2)
+
+    @Test
+    void realNormalizerPageOutputDrivesTheMatch() throws Exception {
+        // End-to-end shape of the fixed defect: TB stores the ACK frame as a
+        // result (decodeStatus=true, empty properties) plus its dataHex. The
+        // frame fed to onFrame must come from TbFrameNormalizer.normalizePage
+        // — never hand-built (the earlier stub hid exactly this gap).
+        com.hkt.devicehub.infrastructure.thingsboard.TbFrameNormalizer normalizer =
+                new com.hkt.devicehub.infrastructure.thingsboard.TbFrameNormalizer(mapper);
+        com.hkt.devicehub.infrastructure.thingsboard.TbFrameNormalizer.DeviceRef ref =
+                new com.hkt.devicehub.infrastructure.thingsboard.TbFrameNormalizer.DeviceRef(
+                        "tb-1", device().getDevEui(), "LIVESTOCK");
+        long ackTs = SENT_AT.plusSeconds(60).toEpochMilli();
+        com.fasterxml.jackson.databind.JsonNode timeseries = mapper.readTree("""
+                {
+                  "result": [{"ts": %d, "value": "{\\"decodeStatus\\":true,\\"decodeData\\":{\\"properties\\":{}}}"}],
+                  "dataHex": [{"ts": %d, "value": "%s"}]
+                }
+                """.formatted(ackTs, ackTs, ACK_HEX));
+
+        var parsed = normalizer.normalizePage(ref, timeseries);
+        assertEquals(1, parsed.frames().size(), "ACK frame: one event with the hex attached");
+        TelemetryFrame frame = parsed.frames().get(0);
+        assertEquals(ACK_HEX, frame.dataHex(), "the normalizer must carry the raw hex");
+        assertTrue(frame.properties().isEmpty());
+
+        DeviceCommand row = sentReportConfigRow(30);
+        stubOldestSent(row);
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(AckMatcher.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            matcher.onFrame(device(), frame);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        verify(commandRepository).casTransitionToAcked(eq(row.getId()), eq(SENT), eq(ACKED),
+                eq(SENT_AT.plusSeconds(60)), any(Instant.class));
+        assertTrue(appender.list.stream()
+                        .anyMatch(event -> event.getFormattedMessage().contains("ACKED")),
+                "matcher must log the ACKED transition");
+    }
+
     // ------------------------------------------------- transition-race tests
 
     @Test
-    void casLoserStandsDownAndNeverRevivesUnacked() {
-        // The Reaper already judged the row UNACKED (CAS precondition fails,
+    void casLoserStandsDownAndNeverRevivesUnacked() {        // The Reaper already judged the row UNACKED (CAS precondition fails,
         // returns 0): the matcher must not write anything and must not fail.
         DeviceCommand row = sentReportConfigRow(30);
         stubOldestSent(row);

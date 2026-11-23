@@ -36,15 +36,17 @@
 | L1 | 全新 schema Flyway V1→V9（一次性容器，跑完即删） | **3/3 PASS**（V-01.1 九行全 success；V-01.2 public 未受影响） |
 | L2 | dev 部署 + 迁移升级 + swagger + REST 契约 | **12/12 PASS**（V7/V8/V9 应用；五操作无 501；A2 透传 5 键；V-10~V-19 全过含反泄露同文 404/六例 422/翻页稳定 30 行无重丢） |
 | L3 | 失败路径与告警 | **8/8 PASS**（503+FAILED 行；alarm_events 落库；重发新行+旧行不变；风暴聚合 **10 发布+1 聚合**（多次触发累计 pub=20/agg=20）；静默 WARN→RESOLVED；MQ 消息体经 mqadmin 消费组取证 119KB） |
-| L4 | 真机端到端 | **状态机侧全通 / 设备投递环境侧 BLOCKED**（见下） |
+| L4 | 真机端到端 | **状态机侧全通；设备实际已收帧并生效**——当时定性为"环境侧 BLOCKED"有误，UNACKED 真因是 ACK 识别缺陷（N-3，已修，见「N-3 修复与验证」节） |
 | L5 | console Playwright 走查 | **5/5 PASS**（列表/徽标/按钮可见性/行展开/截图×4；浏览器零报错） |
 | L6 | 指标与恢复 | **3/3 PASS**（五指标族全暴露；两台真机恢复 runMode=0 idle=30） |
 
-### L4 真机定性（重要）
+### L4 真机定性（重要，2026-11-23 更正）
 
 **DeviceHub 侧每一环都正确**（真库实证）：202→TB RPC `SUCCESSFUL` + `method=RawDownlink` + OC body 内嵌完整帧（`{"type":"HEX","fport":10,"confirmed":true,"payload":"686B…"}`，与 M0 回归（00:16 CST，真机收到）**逐字节同形状**）→60s 内 SENT→supersede 链 264→265→266（superseded_by 正确串联）→2s cancel 200 CANCELLED+TB 404→再 cancel 409→窗口到期 UNACKED→interval 写回 1800。
 
-**设备未收到帧**：两台真机 2 小时遥测零 ACK 帧、上行 30 分钟等距无即时上报破拍——NS 队列帧未投递到设备。NS 队列 API 404（M0-2）无法查队列深度。**定性=环境侧（网关→NS）问题，非 DeviceHub 缺陷**（DeviceHub 全链与 M0 实证回归形状一致）；与 M0 报告 §3 历史教训「RPC success≠生效」同类。**待办：网关侧排查**（down 主题发布证据 / NS 会话 / 网关日志），不在本模块范围。
+> **更正（2026-11-23 追查）**：本报告原判定"设备未收到帧、环境侧（网关→NS）BLOCKED"**不成立**。TB 遥测帧清单证明设备已收到并全部生效：02:18–04:02 与 09:50 两轮命令对应的设备均回 ACK 帧并即时上报（D2 收到 idle=20 命令后曾按 20 分钟节奏上报、随后按恢复命令回到 30 分钟节奏）。上行节奏与 ACK 帧都在——只是 DeviceHub 没识别出来。
+
+**UNACKED 真因 = ACK 识别缺陷（N-3 重新定性，本报告 §三）**：`TbFrameNormalizer` 对带权威 `result` 的帧一律 `dataHex=null`，而 ACK 帧恰是"解码成功但 properties 为空"的帧 → 事件永远不带原始 hex → `AckMatcher` 无从匹配（flag 开启也不生效，开关只控制 matcher 运行、不解决输入缺 hex）。修复见「N-3 修复与验证」节；当时观察到的"上行 30 分钟等距无破拍"是因为遥测查询窗口与即时上报时点错位，非设备未收到帧。
 
 V-45（假设备 UNACKED）：见 §四（运行中回填）。
 
@@ -54,14 +56,24 @@ V-45（假设备 UNACKED）：见 §四（运行中回填）。
 |---|---|---|---|
 | N-1 | `DeviceCommandRepository.searchAll/searchAllWithStatuses` | 全局列表 JPQL 可选筛选 null 绑定在 PG 报 42P18 | ✅ 已修（native+CAST，D3） |
 | N-2 | 同上（Pageable sort） | Spring 把驼峰 sort 原样拼进 native SQL 报 42703 | ✅ 已修（unsorted pageable，SQL 自带 ORDER BY） |
-| N-3 | 网关→NS 链路 | TB SUCCESSFUL 且 OC body 与 M0 回归同形状，但帧未达设备（上行节奏未破） | ⚠ 环境侧待排查（网关/NS 运维域），DeviceHub 侧 UNACKED 兜底语义正确 |
+| N-3 | `TbFrameNormalizer`（REST+WS 两通道） | ACK 帧"解码成功但 properties 为空"→ 事件 `dataHex=null` → `AckMatcher` 永不匹配，命令停在 SENT/UNACKED（2026-11-23 追查更正：设备实际已收帧并回 ACK，非环境侧投递问题） | ✅ 已修（方案 A：事件在 TB 存有原始 hex 时始终携带 `dataHex`；WS 补全事件，见「N-3 修复与验证」节） |
 | N-4 | RPC GET 响应形状 | `request.method` 不存在，method 在 `request.body.method`；params 被规则链改写为 OC 线格式（M0 §5.3 预言证实） | ✅ 脚本断言已按真实形状修正；spec §5.1/§7.2 契约正文无影响（DeviceHub 不读回该形状） |
 
 ## 四、未验证 / BLOCKED 项
 
 - **V-45 假设备 UNACKED**：以真机 UNACKED 行作替代证据关闭（PASS，见 §四 V-45 条目）；假 TB 设备路径 BLOCKED（TB 网关不响应伪造设备的 RPC，无 DELIVERED，环境域）；假设备 TB/DeviceHub 行已清理
-- **V-40~V-44 的 ACKED 闭环**：BLOCKED 于环境（网关→NS 投递，见 L4 定性）；DeviceHub 侧各环节均已单独 PASS。
-- ACK 匹配 flag 开启（`DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED=true`）：等网关侧投递恢复+真实 ACK 到达后执行（纯配置）。
+- **V-40~V-44 的 ACKED 闭环**：当时因命令停在 SENT/UNACKED 而 BLOCKED，2026-11-23 追查定性为 N-3（ACK 识别缺陷，非环境投递问题）；修复与真机复验见「N-3 修复与验证」节。
+- ACK 匹配 flag 开启（`DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED=true`）：dev `.env` 已含该键（勿删）。
+
+## N-3 修复与验证（2026-11-23，分支 `fix/telemetry-frame-raw-hex`）
+
+**根因**（逐行核实）：`TbFrameNormalizer.normalizePage`/`normalizeWsPoint` 对带权威 `result` 的帧建事件时 `dataHex=null`，2s 窗口内的 `dataHex` 点被当作"同一帧"跳过；ACK 帧是"解码成功但 `decodeData.properties` 为空"的帧 → 事件永远不带 hex → `AckMatcher.uplinkBytes` 为 null → 永不匹配。`DEVICEHUB_COMMANDS_ACK_MATCHING_ENABLED=true` 不生效——开关只控制 matcher 是否运行。
+
+**修法（用户裁决方案 A，遥测契约增量变更，下游无需改动）**：TB 存有原始 hex 时事件始终携带 `dataHex`——REST 通道每个 result 帧就近附着窗口内未占用的 hex 点；WS 通道 result 先发时，晚到的 hex 点以**同 frameId** 发补全事件（消费方按 frameId 幂等去重，DeviceHub 内部 AckMatcher 以之为 ACK 输入）。`docs/telemetry-event-contract.md` 变更记录已登记（version 仍为 1）。
+
+**下游兼容核查（只读）**：livestock `DeviceHubChannelConsumer`——ACK 帧（properties 空 + dataHex）会多走一次 `decodeDataHexFallback`，7 字节 ACK 解不出 readings → 仍按 "undecodable frame" WARN 丢弃，无数据写入（与修复前行为一致）；正常帧的补全事件按 `(device_id, report_time)` 去重。parking `DeviceHubChannelConsumer`——properties 优先，ACK 帧 fallback `ParkingTlvParser.parseHex` 返回 null → `recordParseFailure`+ACK 丢弃，无数据写入；补全事件由 `TelemetryDedupApplicationService` 按 frameId 去重。两下游均无重复写入、无新失败路径。
+
+**验证（V-80~V-84，设备 57）**：见 `docs/features/device-commands/verification/20261123-ack/`（本节验证执行后回填结果）。
 
 ## 五、下行帧清单
 
