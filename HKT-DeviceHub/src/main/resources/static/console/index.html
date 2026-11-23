@@ -643,7 +643,7 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
           <option value="LIVESTOCK">LIVESTOCK</option>
           <option value="PARKING">PARKING</option>
         </select>
-        <input type="text" id="cmdFltDevice" class="mono" placeholder="设备号 deviceId" autocomplete="off" spellcheck="false" style="width:130px"
+        <input type="text" id="cmdFltDevice" class="mono" placeholder="设备 ID（数字）" autocomplete="off" spellcheck="false" style="width:130px"
                title="registered_devices.id；可选筛选，不属于当前 project 的设备号返回空列表（不泄露）">
         <span id="cmdDevHint" class="dim" style="font-size:12px;display:none;color:var(--warn)">设备号须为纯数字</span>
         <select id="cmdFltCommand" title="命令类型筛选（非法值后端 400）">
@@ -661,7 +661,7 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
         <table>
           <thead>
             <tr>
-              <th>命令号</th><th>设备</th><th>命令</th><th>状态</th><th>创建时间</th>
+              <th>命令号</th><th title="设备 EUI（DevEUI）；灰色 #数字为 registered_devices.id（接口用的设备号）">设备 EUI</th><th>命令</th><th>状态</th><th>创建时间</th>
               <th title="投递时刻（TB DELIVERED）/ 确认时刻（设备 ACK），未发生显示 —">投递 / 确认</th>
               <th title="correlation_id = 下行帧 seq，仅事后审计对账，非匹配键（spec §5.3）">审计号</th>
               <th>操作</th>
@@ -1724,12 +1724,33 @@ let cmdOffset = 0;
 const cmdBusy = {};                // commandId -> action in flight (survives re-render)
 const cmdExpanded = new Set();     // expanded detail rows (survives the 30s poll re-render)
 const cmdDetailCache = new Map();  // commandId -> detail response (payload echo)
+const cmdDeviceCache = new Map();  // deviceId -> device detail (devEui); null = unresolvable, render bare id
 
 /* All command requests ride on the selected X-Project (view-wide scope). */
 function cmdApi(path, opts) {
   opts = opts || {};
   opts.headers = Object.assign({}, opts.headers, { 'X-Project': $('#cmdFltProject').value });
   return api(path, opts);
+}
+
+/* Device column: list rows only carry registered_devices.id. Operators read
+   the EUI off the collar / NS export, so the EUI leads and the id follows as a
+   muted suffix. Unresolved devices (detail failed or still loading) fall back
+   to the bare id — the column never blanks out. */
+function cmdDeviceLabel(id) {
+  const d = cmdDeviceCache.get(id);
+  return d && d.devEui
+    ? esc(d.devEui) + ' <span class="dim">#' + id + '</span>'
+    : String(id);
+}
+
+/* Resolve the EUIs of one page before painting: one GET per distinct device
+   not cached yet (a page rarely spans more than a handful of devices). A
+   failed lookup is cached as null so a vanished device costs one request. */
+async function loadCmdDevices(items) {
+  const missing = [...new Set(items.map(c => c.deviceId).filter(id => !cmdDeviceCache.has(id)))];
+  await Promise.all(missing.map(id =>
+    cmdApi('/devices/' + id).then(d => cmdDeviceCache.set(id, d), () => cmdDeviceCache.set(id, null))));
 }
 
 /* status multi-select chips (comma-joined multi-value filter) */
@@ -1818,7 +1839,7 @@ function renderCmdRows() {
     const expanded = cmdExpanded.has(c.commandId);
     return '<tr class="cmd-row" data-id="' + c.commandId + '">' +
       '<td class="mono">' + c.commandId + '</td>' +
-      '<td class="mono" title="registered_devices.id">' + c.deviceId + '</td>' +
+      '<td class="mono">' + cmdDeviceLabel(c.deviceId) + '</td>' +
       '<td>' + esc(c.command) + '</td>' +
       '<td>' + cmdStatusBadge(c.status) + '</td>' +
       '<td title="' + fmtAbs(c.createdAt) + '">' + relTime(c.createdAt) + '</td>' +
@@ -1877,6 +1898,9 @@ async function refreshCommands(manual) {
     ]);
     if (seq !== cmdReqSeq) return; /* D2: a newer request already answered — discard */
     cmdPageData = page;
+    /* EUIs for this page (best-effort: a lookup failure renders bare ids) */
+    try { await loadCmdDevices(page.items || []); } catch (e) { /* ignored */ }
+    if (seq !== cmdReqSeq) return; /* a newer request answered while we resolved devices */
     /* D2-1: expanded details whose status changed are invalidated so the
        re-render re-fetches them instead of showing the stale cache. */
     (page.items || []).forEach(c => {
@@ -1899,7 +1923,7 @@ async function refreshCommands(manual) {
 function confirmCancelCommand(c) {
   if (!c || cmdBusy[c.commandId]) return;
   openModal(
-    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b> · 设备 ' + c.deviceId + ' · ' + esc(c.command) + '</div>' +
+    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b> · 设备 ' + cmdDeviceLabel(c.deviceId) + ' · ' + esc(c.command) + '</div>' +
     '<div style="margin-top:6px">取消 = 删除 TB persistent RPC 队列项；删除成功（或目标已不在队列，幂等取消）即 CANCELLED。' +
     '已投递（SENT）帧无法撤回。</div>',
     async () => {
@@ -1920,7 +1944,7 @@ function confirmCancelCommand(c) {
 function confirmResendCommand(c) {
   if (!c || cmdBusy[c.commandId]) return;
   openModal(
-    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b>（' + esc(c.status) + '）· 设备 ' + c.deviceId + ' · ' + esc(c.command) + '</div>' +
+    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b>（' + esc(c.status) + '）· 设备 ' + cmdDeviceLabel(c.deviceId) + ' · ' + esc(c.command) + '</div>' +
     '<div style="margin-top:6px">重发 = POST 同 command + payload 的新命令（supersede 默认开启，在途旧命令自动作废；' +
     '0x39/0x80 设备端为幂等写，重复下发无副作用）。终态旧命令不复活，审计链完整。</div>',
     async () => {
@@ -1974,6 +1998,7 @@ $('#cmdFltProject').addEventListener('change', () => {
   cmdOffset = 0;
   cmdExpanded.clear();
   cmdDetailCache.clear();
+  cmdDeviceCache.clear(); /* other project = other device rows; re-resolve under the new scope */
   refreshCommands();
 });
 let cmdDevTimer = null;
