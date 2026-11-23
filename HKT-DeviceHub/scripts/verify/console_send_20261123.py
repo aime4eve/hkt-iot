@@ -1,0 +1,1167 @@
+#!/usr/bin/env python3
+"""Verification driver for work order A — ledger "下发命令" + operator trace (V10).
+
+Every sub-command records its checks into <out>/state.json and writes
+screenshots / raw responses next to it; summary.md is regenerated each run.
+Exit code != 0 when any check FAILED.
+
+Sub-commands
+  smoke     read-only console walkthrough. NO command reaches the queue: the
+            command endpoints of device 57 are answered by page.route fakes, so
+            the tracking loop (row badge, 15s poll, stop conditions) runs
+            against make-believe command ids. Safe before a deploy as well.
+  rest      REST contract of the operator trace against the deployed build.
+            Fake device 58 only (its TB binding does not exist, so every create
+            ends in the 503/FAILED failure path) — never a real device.
+  realtime  device 57 end to end THROUGH THE CONSOLE: idle=20 -> ACKED, then
+            restore idle=30 -> ACKED, read-back frames taken from TB telemetry.
+  restore   safety net: device 57 back on runMode=0 / idle=30. Decides on BOTH
+            the DeviceHub expected-interval column and the newest 0x39
+            read-back frame — a lost ACK can leave the device on 20 min while
+            the column still says 1800.
+
+Red lines baked in (prompt 2026-11-23 §1):
+  - real downlinks only to device 57 (00956906000fb9e3), <= 12 frames per run;
+  - device 58 exercises failure paths only;
+  - ThingsBoard read-only; no credential ever lands in an evidence file.
+
+usage (from HKT-DeviceHub/):
+  python3 scripts/verify/console_send_20261123.py <smoke|rest|realtime|restore> \
+      --base http://127.0.0.1:8080 \
+      --out docs/features/device-commands/verification/20261123-console-send
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+DEFAULT_BASE = "http://127.0.0.1:8080"      # dev through the SSH tunnel (prompt §4)
+TB = "http://172.22.3.105"
+TB_CREDS_HOST = "agentic@172.22.1.123"
+
+D57 = {"id": 57, "eui": "00956906000fb9e3", "tb": "3ccca750-c875-11f1-8ac2-9b57e1be74c1"}
+DECOMMISSIONED_EUI = "0095690e00003588"     # ledger id 26: ACTIVE-guard sample, never touched
+FAKE_ID = 58                                 # TESTTRACKER00000001 — failure paths only
+
+OPERATOR = "zcode验收甲"
+# The console sends X-Operator percent-encoded (api() convention); REST checks mimic that.
+OPERATOR_ENC = urllib.parse.quote(OPERATOR, safe="")
+
+TERMINAL = ("ACKED", "UNACKED", "FAILED", "EXPIRED", "CANCELLED", "SUPERSEDED")
+FRAME_BUDGET = {"57": 0}
+BUDGET_CAP = 12
+OUT = None
+CHECKS = []
+TB_TOKEN = {"value": None, "exp": 0}
+MOCKED = []                                  # (pattern, handler) pairs registered on the page
+
+
+# ---------------------------------------------------------------- recording
+
+def check(cid, expected, actual, ok, evidence=None, note=""):
+    verdict = "PASS" if ok is True else ("BLOCKED" if ok is None else "FAIL")
+    CHECKS[:] = [c for c in CHECKS if c["id"] != cid] + [{
+        "id": cid, "expected": expected, "actual": str(actual)[:600], "verdict": verdict,
+        "evidence": evidence, "note": note}]
+    print(f"[{verdict:7s}] {cid}: {expected} -> {str(actual)[:240]}", flush=True)
+    save_state()
+
+
+def save_state():
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, "state.json"), "w", encoding="utf-8") as f:
+        json.dump({"checks": CHECKS, "frameBudget": FRAME_BUDGET}, f, ensure_ascii=False, indent=1)
+
+
+def evidence(name, data):
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, name + ".json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1, default=str)
+    return os.path.basename(path)
+
+
+def shot(page, name):
+    path = os.path.join(OUT, name + ".png")
+    page.screenshot(path=path)
+    return os.path.basename(path)
+
+
+def summary_md():
+    counts = {v: sum(1 for c in CHECKS if c["verdict"] == v) for v in ("PASS", "FAIL", "BLOCKED")}
+    lines = ["# 工单A（台账下发命令 + 操作者留痕）dev 验证 — %s" % datetime.now().strftime("%Y-%m-%d %H:%M"),
+             "", "PASS=%(PASS)d FAIL=%(FAIL)d BLOCKED=%(BLOCKED)d" % counts, "",
+             "| 编号 | 期望 | 实际 | 结论 | 备注 |", "|---|---|---|---|---|"]
+    for c in CHECKS:
+        lines.append("| %s | %s | %s | %s | %s |" % (
+            c["id"], str(c["expected"]).replace("|", "\\|"), str(c["actual"])[:200].replace("|", "\\|").replace("\n", " "),
+            c["verdict"], str(c["note"]).replace("|", "\\|")))
+    with open(os.path.join(OUT, "summary.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return counts
+
+
+# ------------------------------------------------------------------ helpers
+
+def log(msg):
+    print(datetime.now().strftime("%H:%M:%S") + " " + msg, flush=True)
+
+
+def http(method, url, body=None, headers=None, timeout=20):
+    req = urllib.request.Request(url, method=method)
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def hub(method, path, body=None, project="LIVESTOCK", operator=None):
+    headers = {}
+    if project:
+        headers["X-Project"] = project
+    if operator is not None:
+        headers["X-Operator"] = operator
+    status, text = http(method, BASE + path, body, headers)
+    try:
+        return status, json.loads(text)
+    except Exception:
+        return status, text
+
+
+def tb_credentials():
+    # Live only in the dev container env on 123; piped into variables, never printed or persisted.
+    out = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", TB_CREDS_HOST,
+         "docker inspect smart-livestock-server-app-1 --format "
+         "'{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^SMARTLIVESTOCK_TB_(USERNAME|PASSWORD)='"],
+        capture_output=True, text=True, timeout=30).stdout
+    user = re.search(r"SMARTLIVESTOCK_TB_USERNAME=(.*)", out).group(1).strip()
+    pwd = re.search(r"SMARTLIVESTOCK_TB_PASSWORD=(.*)", out).group(1).strip()
+    return user, pwd
+
+
+def tb_login():
+    if TB_TOKEN["value"] and time.time() < TB_TOKEN["exp"]:
+        return TB_TOKEN["value"]
+    user, pwd = tb_credentials()
+    status, text = http("POST", TB + "/api/auth/login", {"username": user, "password": pwd})
+    if status != 200:
+        raise RuntimeError("TB login failed: %s" % status)
+    TB_TOKEN["value"] = json.loads(text)["token"]
+    TB_TOKEN["exp"] = time.time() + 1800
+    return TB_TOKEN["value"]
+
+
+def tb_frames(tb_device, start_ms, end_ms):
+    status, text = http("GET", TB + "/api/plugins/telemetry/DEVICE/%s/values/timeseries?keys=dataHex"
+                        "&startTs=%d&endTs=%d&limit=500" % (tb_device, start_ms, end_ms),
+                        headers={"X-Authorization": "Bearer " + tb_login()}, timeout=30)
+    if status != 200:
+        raise RuntimeError("TB telemetry query failed: %s %s" % (status, text[:200]))
+    return sorted(json.loads(text).get("dataHex", []), key=lambda p: p["ts"])
+
+
+def parse_readback(hexstr):
+    """Tail 16 bytes of a report frame = the 0x39 read-back:
+    type + runMode + slot1(6) + slot2(6) + idle(u16 BE). None when the frame carries none."""
+    try:
+        b = bytes.fromhex(hexstr)
+    except ValueError:
+        return None
+    if len(b) < 16 or b[-16] != 0x39:
+        return None
+    t = b[-15:]
+
+    def slot(i):
+        return {"interval": int.from_bytes(t[i:i + 2], "big"),
+                "start": "%02d:%02d" % (t[i + 2], t[i + 3]), "end": "%02d:%02d" % (t[i + 4], t[i + 5])}
+    return {"runMode": t[0], "slot1": slot(1), "slot2": slot(7), "idleMinutes": int.from_bytes(t[13:15], "big")}
+
+
+def readbacks(tb_device, start_ms, end_ms=None):
+    """[(ts, readback)] of every report frame in the window that carries a 0x39 tail, oldest first."""
+    frames = tb_frames(tb_device, start_ms, end_ms or int(time.time() * 1000) + 5000)
+    return [(p["ts"], rb) for p in frames for rb in [parse_readback(p["value"])] if rb]
+
+
+def iso_ms(iso):
+    return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def budget(n=1):
+    FRAME_BUDGET["57"] += n
+    save_state()
+    if FRAME_BUDGET["57"] > BUDGET_CAP:
+        raise RuntimeError("device 57 frame budget exceeded: %s" % FRAME_BUDGET)
+
+
+def device_interval(dev_id):
+    _, d = hub("GET", "/api/v1/devices/%d" % dev_id, project=None)
+    return d.get("expectedReportIntervalSeconds"), d.get("lastFrameAt")
+
+
+def in_flight(dev_id):
+    _, page = hub("GET", "/api/v1/commands?deviceId=%d&status=PENDING,SENT&limit=5" % dev_id)
+    return page.get("items", []) if isinstance(page, dict) else page
+
+
+def wait_command(command_id, wanted, deadline_s, poll=5):
+    """Poll one command until its status is in `wanted` or any terminal state."""
+    deadline = time.time() + deadline_s
+    row = None
+    while time.time() < deadline:
+        _, row = hub("GET", "/api/v1/commands/%d" % command_id)
+        if not isinstance(row, dict):
+            time.sleep(poll)
+            continue
+        if row.get("status") in wanted or row.get("status") in TERMINAL:
+            return row
+        time.sleep(poll)
+    return row
+
+
+# ------------------------------------------------------------ playwright glue
+
+def attach(page, errors, reqs):
+    page.on("console", lambda m: errors.append("console.error: " + m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)))
+    page.on("request", lambda r: reqs.append({"t": time.time(), "method": r.method, "url": r.url})
+            if "/commands" in r.url else None)
+
+
+def launch(p):
+    # Playwright's bundled browsers are not installed on this machine; drive the installed Google Chrome.
+    return p.chromium.launch(channel="chrome", headless=True)
+
+
+def open_ledger(page):
+    page.goto(BASE + "/console#/devices", wait_until="domcontentloaded")
+    page.wait_for_selector("#devTbody tr[data-id]", timeout=30000)
+
+
+def show_row(page, eui):
+    page.fill("#fltSearch", "")
+    page.fill("#fltSearch", eui)
+    page.wait_for_selector('#devTbody .eui:text-is("%s")' % eui, timeout=20000)
+    return page.locator("#devTbody tr", has=page.locator('.eui:text-is("%s")' % eui)).first
+
+
+def row_send_button(tr):
+    return tr.locator('button[data-act="send"]')
+
+
+def open_composer_from_row(page, eui):
+    row_send_button(show_row(page, eui)).click()
+    page.wait_for_selector("#modalMask.composer #csIdle", timeout=30000)
+
+
+def open_drawer(page, eui):
+    show_row(page, eui).locator("td").first.click()
+    page.wait_for_selector("#drawer.open #drawerActions button[data-cs-send]", timeout=30000)
+    page.wait_for_timeout(350)   # let the .22s slide-in finish, so screenshots show the drawer at rest
+
+
+def close_composer(page):
+    page.click("#modalCancel")
+    page.wait_for_selector("#modalMask", state="hidden", timeout=10000)
+
+
+def err_text(page):
+    return page.inner_text("#csErr").strip()
+
+
+def preview_text(page):
+    return page.inner_text("#csPreview").strip()
+
+
+def payload_text(page):
+    return page.inner_text("#csPayload").strip()
+
+
+def row_badge(page, dev_id):
+    """Command-tracking badge(s) in the ledger status cell (the device's own status badge excluded)."""
+    return page.locator('#devTbody tr[data-id="%d"] td:nth-child(8) .badge' % dev_id) \
+        .filter(has_not_text="正常").all_inner_texts()
+
+
+def card_badge(page, command_id):
+    return page.inner_text('#csRecCard tr[data-cs-rec="%d"] td:nth-child(3) .badge' % command_id).strip()
+
+
+def poll_count(reqs, command_id):
+    return sum(1 for r in reqs if r["method"] == "GET" and re.search(r"/api/v1/commands/%d$" % command_id, r["url"]))
+
+
+def mock_commands(page, command_id):
+    """Answer device 57's command endpoints with one fake command so the tracking
+    loop can be exercised while nothing reaches the real queue. Replaces any
+    earlier mock of this page."""
+    for pattern, handler in MOCKED:
+        page.unroute(pattern, handler)
+    MOCKED.clear()
+    state = {"status": "PENDING"}
+    iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    def item():
+        return {"commandId": command_id, "deviceId": D57["id"], "command": "setReportConfig",
+                "status": state["status"], "tbRpcId": "00000000-0000-0000-0000-00000000aaaa",
+                "correlationId": "0", "operator": OPERATOR_ENC, "failureReason": None,
+                "supersededBy": None, "expectedIntervalAtCreation": 1800, "createdAt": iso,
+                "updatedAt": iso, "sentAt": None, "ackedAt": None}
+
+    def handle(route):
+        req = route.request
+        url = req.url.split("?")[0]
+        if req.method == "POST" and url.endswith("/api/v1/devices/%d/commands" % D57["id"]):
+            route.fulfill(status=202, content_type="application/json",
+                          body=json.dumps({"commandId": command_id, "status": "PENDING",
+                                           "tbRpcId": "00000000-0000-0000-0000-00000000aaaa"}))
+        elif req.method == "GET" and url.endswith("/api/v1/commands/%d" % command_id):
+            body = item()
+            body["payload"] = {"runMode": 0, "idleReportIntervalMinutes": 30}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        elif req.method == "GET" and url.endswith("/api/v1/commands") and "deviceId=%d" % D57["id"] in req.url:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"items": [item()], "total": 1}))
+        else:
+            route.continue_()
+
+    for pattern in (re.compile(r"/api/v1/devices/%d/commands$" % D57["id"]),
+                    re.compile(r"/api/v1/commands/\d+$"), re.compile(r"/api/v1/commands(\?.*)?$")):
+        page.route(pattern, handle)
+        MOCKED.append((pattern, handle))
+    return state
+
+
+def console_create(page, dev_id, minutes):
+    """Submit setReportConfig idle=<minutes> from the composer that is already open."""
+    page.fill("#csIdle", str(minutes))
+    with page.expect_response(lambda r: r.request.method == "POST"
+                              and r.url.endswith("/api/v1/devices/%d/commands" % dev_id), timeout=60000) as resp:
+        page.click("#modalConfirm")
+    r = resp.value
+    return {"status": r.status, "body": r.json(), "requestBody": r.request.post_data_json,
+            "xOperator": r.request.headers.get("x-operator")}
+
+
+# ------------------------------------------------------------------- smoke
+
+def cmd_smoke(_args):
+    from playwright.sync_api import sync_playwright
+    errors, reqs = [], []
+    with sync_playwright() as p:
+        browser = launch(p)
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN",
+                                  timezone_id="Asia/Shanghai")
+        ctx.add_init_script("localStorage.setItem('hkt-console-operator', '%s');" % OPERATOR)
+        page = ctx.new_page()
+        attach(page, errors, reqs)
+        open_ledger(page)
+
+        # --- row button: enabled on 57, disabled with a reason elsewhere
+        b57 = row_send_button(show_row(page, D57["eui"]))
+        check("V-A4.1a", "设备 57 行「下发命令」可用（唯一实心按钮）",
+              {"disabled": b57.is_disabled(), "title": b57.get_attribute("title")},
+              b57.is_enabled() and "下发下行命令" in b57.get_attribute("title"))
+        b26 = row_send_button(show_row(page, DECOMMISSIONED_EUI))
+        check("V-A4.1b", "非 ACTIVE 行按钮置灰并提示「设备未处于正常状态」",
+              {"disabled": b26.is_disabled(), "title": b26.get_attribute("title")},
+              b26.is_disabled() and b26.get_attribute("title") == "设备未处于正常状态")
+        shot(page, "V-A4.1-ledger-1440")
+        # The dev ledger has no ACTIVE-but-unbound row (every unbound row is also non-ACTIVE),
+        # so the TB-unbound reason is exercised on two rows injected into the LIST RESPONSE
+        # only (page.route) — no dev data is touched. The second row pins the judging order.
+        def fake_row(eui, status):
+            return {"id": 999099 if status == "ACTIVE" else 999098, "devEui": eui, "project": "LIVESTOCK",
+                    "deviceType": "TRACKER", "tbDeviceId": None, "status": status, "binding": "UNBOUND",
+                    "capabilities": {}, "expectedReportIntervalSeconds": 1800, "lastFrameAt": None,
+                    "telemetryCursorMs": None, "secondsSinceLastFrame": None, "health": None}
+        injected = [fake_row("E2EUNBOUND000001", "ACTIVE"), fake_row("E2EUNBOUND000002", "DECOMMISSIONED")]
+        list_pattern = re.compile(r"/api/v1/devices\?")
+
+        def inject(route):
+            resp = route.fetch()
+            data = resp.json()
+            data["content"] = injected + (data.get("content") or [])
+            data["totalElements"] = (data.get("totalElements") or 0) + len(injected)
+            route.fulfill(response=resp, json=data)
+        page.route(list_pattern, inject)
+        bu = row_send_button(show_row(page, "E2EUNBOUND000001"))
+        bo = row_send_button(show_row(page, "E2EUNBOUND000002"))
+        page.unroute(list_pattern, inject)
+        check("V-A4.1c", "ACTIVE 且未绑定 TB 的行：置灰并提示「设备未绑定 ThingsBoard，无法下行」；状态与未绑定同时成立时状态原因优先",
+              {"activeUnbound": {"disabled": bu.is_disabled(), "title": bu.get_attribute("title")},
+               "decommissionedUnbound": {"disabled": bo.is_disabled(), "title": bo.get_attribute("title")}},
+              bu.is_disabled() and bu.get_attribute("title") == "设备未绑定 ThingsBoard，无法下行"
+              and bo.is_disabled() and bo.get_attribute("title") == "设备未处于正常状态",
+              note="dev 台账真实数据无「ACTIVE 且未绑定」行（未绑定的行都是非 ACTIVE，见 V-A4.1b 同类原因）；此处两条假行只存在于拦截后的列表响应")
+        show_row(page, D57["eui"])
+
+        # --- composer defaults
+        open_composer_from_row(page, D57["eui"])
+        title = page.inner_text("#modalTitle")
+        ctx_text = page.inner_text("#modalMask .cmd-ctx")
+        adv_open_at_start = page.evaluate("() => document.querySelector('#csAdv').open")
+        check("V-A4.2", "弹窗标题 / 设备现状条 / Class A 等待说明 / 默认值（当前周期、替换在途、24h、高级模式收起）",
+              {"title": title, "ctx": ctx_text[:140], "idle": page.input_value("#csIdle"),
+               "ttl": page.input_value('input[name="csTtl"]:checked'), "supersede": page.is_checked("#csSupersede"),
+               "advOpen": adv_open_at_start},
+              title == "下发命令 · " + D57["eui"] and "当前上报周期" in ctx_text and "Class A" in ctx_text
+              and page.input_value("#csIdle") == "30" and page.input_value('input[name="csTtl"]:checked') == "86400"
+              and page.is_checked("#csSupersede") and adv_open_at_start is False)
+        shot(page, "V-A4.2-composer-1440")
+
+        # --- simple mode: validation + live preview
+        def idle_case(value):
+            page.fill("#csIdle", str(value))
+            return err_text(page), preview_text(page)
+        msg = "上报间隔须为 10–1440 的整数分钟"
+        e5, _ = idle_case(5)
+        e1441, _ = idle_case(1441)
+        efrac, _ = idle_case("10.5")
+        e30, p30 = idle_case(30)
+        e15, p15 = idle_case(15)
+        check("V-A4.3a", "5 / 1441 / 10.5 报错（与后端 10–1440 整数规则一致）", {"5": e5, "1441": e1441, "10.5": efrac},
+              e5 == msg and e5 == e1441 == efrac)
+        check("V-A4.3b", "30 分钟：预览「每天 48 帧」、无报错", {"preview": p30, "err": e30},
+              p30 == "固定间隔：每天 48 帧" and e30 == "")
+        check("V-A4.3c", "15 分钟：预览 96 帧 + 电池警示", {"preview": p15, "err": e15},
+              "每天 96 帧" in p15 and "比出厂默认（30 分钟）更密，将缩短电池寿命" in p15 and e15 == "")
+        shot(page, "V-A4.3-battery-warning")
+        page.click("#csChips button[data-cs-chip='20']")
+        check("V-A4.3d", "快捷值 20 一键填入", page.input_value("#csIdle"), page.input_value("#csIdle") == "20")
+        page.fill("#csIdle", "30")
+        want_payload = {"command": "setReportConfig", "payload": {"runMode": 0, "idleReportIntervalMinutes": 30},
+                        "supersede": True, "ttlSeconds": 86400}
+        check("V-A4.3e", "底部 payload 预览（runMode=0 不带 slots）", payload_text(page),
+              json.loads(payload_text(page)) == want_payload)
+        page.check('input[name="csTtl"][value="604800"]')
+        check("V-A4.3f", "有效期切换 7 天 → ttlSeconds 604800", payload_text(page),
+              json.loads(payload_text(page))["ttlSeconds"] == 604800)
+        page.check('input[name="csTtl"][value="86400"]')
+
+        # --- advanced (dual window): validation aligned with the backend
+        page.click("#csAdv summary")
+        page.wait_for_selector("#csAdv[open]", timeout=5000)
+        # the <details> toggle event is a separate task — wait for the repaint, not just the attribute
+        page.wait_for_function("() => document.querySelector('#csPreview').textContent.includes('08:00–18:00')", timeout=5000)
+
+        def slot(i, cls):
+            return page.locator(".cmd-slot[data-cs-slot='%d'] input.%s" % (i, cls))
+        adv_default = preview_text(page)
+        check("V-A4.4a", "高级模式默认预览：08:00–18:00 每 10 分钟上报、其余时间每 30 分钟上报、每天约 88 帧（10h×6 + 14h×2）",
+              {"preview": adv_default, "err": err_text(page)},
+              "08:00–18:00 每 10 分钟上报，其余时间每 30 分钟上报 · 每天约 88 帧" in adv_default and err_text(page) == "",
+              note="设计稿示例手写为「约 84 帧」，按其原型的公式实算为 88；以公式为准")
+        slot(0, "cs-end").fill("08:00")
+        e_same = err_text(page)
+        slot(0, "cs-end").fill("18:00")
+        slot(1, "cs-int").fill("20"); slot(1, "cs-start").fill("09:00"); slot(1, "cs-end").fill("10:00")
+        e_overlap = err_text(page)
+        slot(0, "cs-start").fill("22:00"); slot(0, "cs-end").fill("06:00")
+        slot(1, "cs-start").fill("05:00"); slot(1, "cs-end").fill("07:00")
+        e_wrap_overlap = err_text(page)
+        slot(1, "cs-start").fill("06:00"); slot(1, "cs-end").fill("22:00")
+        e_wrap_ok, p_wrap = err_text(page), preview_text(page)
+        shot(page, "V-A4.4-advanced-cross-midnight")
+        slot(1, "cs-start").fill("")
+        e_partial = err_text(page)
+        slot(1, "cs-int").fill(""); slot(1, "cs-end").fill("")
+        page.fill("#csFree", "5")
+        e_free = err_text(page)
+        page.fill("#csFree", "30")
+        check("V-A4.4b", "高级模式校验：start==end / 重叠 / 跨午夜重叠 / 跨午夜相邻通过 / 时段 2 半填 / 空闲间隔越界",
+              {"same": e_same, "overlap": e_overlap, "wrapOverlap": e_wrap_overlap, "wrapOk": e_wrap_ok,
+               "partial": e_partial, "free": e_free},
+              e_same == "时段 1 的开始与结束不能相同" and e_overlap == "两个时段不能重叠"
+              and e_wrap_overlap == "两个时段不能重叠" and e_wrap_ok == ""
+              and "22:00–06:00 每 10 分钟上报" in p_wrap and e_partial == "请填写时段 2 的开始与结束时间"
+              and e_free == "空闲时段间隔须为 10–1440 的整数分钟")
+        slot(1, "cs-int").fill("60"); slot(1, "cs-start").fill("06:00"); slot(1, "cs-end").fill("22:00")
+        adv_payload = json.loads(payload_text(page))
+        check("V-A4.4c", "高级模式 payload（runMode=1 + 两时段 + 空闲间隔；字段序同后端规范化回显）", adv_payload,
+              adv_payload["payload"] == {"runMode": 1, "idleReportIntervalMinutes": 30, "slots": [
+                  {"start": "22:00", "end": "06:00", "intervalMinutes": 10},
+                  {"start": "06:00", "end": "22:00", "intervalMinutes": 60}]})
+        check("V-A4.4d", "「实验性」标注文案",
+              {"badge": page.inner_text("#csAdv summary .badge"), "note": page.inner_text("#csAdv .adv-body .cmd-hint")},
+              page.inner_text("#csAdv summary .badge") == "实验性"
+              and page.inner_text("#csAdv .adv-body .cmd-hint") == "实验性（真机已验证调度生效，采用与否以回读为准）")
+        page.click("#csAdv summary")
+        page.fill("#csIdle", "30")
+
+        # --- supersede off while the device has an in-flight command (faked)
+        close_composer(page)
+        mock_commands(page, 999001)
+        open_composer_from_row(page, D57["eui"])
+        hint_on = page.inner_text("#csInFlight").strip()
+        page.uncheck("#csSupersede")
+        hint_off = page.inner_text("#csInFlight").strip()
+        check("V-A4.5", "关闭「替换在途同类命令」时提示在途命令",
+              {"supersedeOn": hint_on, "supersedeOff": hint_off},
+              hint_on == "" and hint_off == "该设备已有 1 条在途命令（#999001 排队中），新命令将排在其后")
+        page.check("#csSupersede")
+
+        # --- setTimeSync: read-only + live UTC+8 clock
+        page.click('#csSeg button[data-cs-type="setTimeSync"]')
+        now1 = page.inner_text("#csNow")
+        page.wait_for_timeout(1300)
+        now2 = page.inner_text("#csNow")
+        # the preview shows the UTC+8 wall clock; compare against the same zone, naive on both sides
+        local = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None, microsecond=0)
+        skew = abs((datetime.strptime(now2, "%Y-%m-%d %H:%M:%S") - local).total_seconds()) if re.fullmatch(
+            r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", now2) else None
+        check("V-A4.6", "时间同步只读 + 当前时间预览（UTC+8、逐秒走动）、payload 为 {}",
+              {"now": now1, "later": now2, "skewSec": skew, "payload": json.loads(payload_text(page))["payload"]},
+              now1 != now2 and skew is not None and skew <= 5 and json.loads(payload_text(page))["payload"] == {})
+        shot(page, "V-A4.6-timesync-1440")
+
+        # --- no horizontal overflow (ledger + open composer), 1440 and 390
+        def overflow():
+            return page.evaluate("() => ({doc: document.documentElement.scrollWidth - window.innerWidth,"
+                                 " modal: (() => { const m = document.querySelector('#modalMask.composer .modal');"
+                                 " return m ? m.scrollWidth - m.clientWidth : null; })()})")
+        o1440 = overflow()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(500)
+        o390 = overflow()
+        shot(page, "V-A4.7-composer-390")
+        check("V-A4.7", "弹窗与页面无横向溢出（1440 / 390 视口）", {"1440": o1440, "390": o390},
+              o1440["doc"] <= 1 and o1440["modal"] <= 1 and o390["doc"] <= 1 and o390["modal"] <= 1)
+        close_composer(page)
+        page.wait_for_timeout(1200)
+        o_ledger = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+        shot(page, "V-A4.7-ledger-390")
+        check("V-A4.7b", "台账页 390 视口无页面级横向溢出（表格自身横向滚动）", o_ledger, o_ledger <= 1)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(800)
+
+        # --- drawer: header button + "下发记录" card (faked in-flight row carries an operator)
+        open_drawer(page, D57["eui"])
+        page.wait_for_function("() => { const l = document.querySelector('#csRecCard [data-cs-label]');"
+                               " return l && !l.textContent.includes('设置上报间隔'); }", timeout=15000)
+        head_btn = page.locator("#drawerActions button[data-cs-send]")
+        check("V-A4.8a", "抽屉头部「下发命令」按钮可用", {"count": head_btn.count(), "disabled": head_btn.is_disabled()},
+              head_btn.count() == 1 and head_btn.is_enabled())
+        label = page.inner_text("#csRecCard [data-cs-label]")
+        op_cell = page.inner_text("#csRecCard tbody tr[data-cs-rec] td:nth-child(4)")
+        check("V-A4.8b", "下发记录卡片：间隔标签已补全、状态徽标、操作者名（percent-encoded 值解码显示）",
+              {"label": label, "badge": page.inner_text("#csRecCard tbody tr[data-cs-rec] td:nth-child(3) .badge"),
+               "operator": op_cell},
+              label == "上报间隔 30 分钟" and op_cell == OPERATOR)
+        shot(page, "V-A4.8-drawer-1440")
+        page.locator("#csRecCard tbody tr[data-cs-rec]").first.click()
+        page.wait_for_selector("#csRecCard [data-cs-detail] .cmd-payload", timeout=15000)
+        page.wait_for_function("() => document.querySelector('#csRecCard [data-cs-detail]').textContent.includes('签发人')",
+                               timeout=15000)
+        detail = page.inner_text("#csRecCard [data-cs-detail]")
+        # .drawer h4 is upper-cased by CSS text-transform, hence the case-insensitive lookups
+        lowered = detail.lower()
+        check("V-A4.8c", "记录行点击展开详情（payload 回显 / tbRpcId / 签发人）", detail.replace("\n", " | ")[:420],
+              "payload" in lowered and "tbrpcid" in lowered and "签发人" in detail and OPERATOR in detail)
+        shot(page, "V-A4.8-drawer-record-detail")
+        page.click("#drawerClose")
+        page.wait_for_selector("#drawer:not(.open)", timeout=5000)
+        open_drawer(page, DECOMMISSIONED_EUI)
+        hb = page.locator("#drawerActions button[data-cs-send]")
+        check("V-A4.8d", "非 ACTIVE 设备：抽屉头部按钮同样置灰并提示原因",
+              {"disabled": hb.is_disabled(), "title": hb.get_attribute("title")},
+              hb.is_disabled() and hb.get_attribute("title") == "设备未处于正常状态")
+        page.click("#drawerClose")
+        page.wait_for_selector("#drawer:not(.open)", timeout=5000)
+
+        # --- supervision view: operator column + detail
+        page.click('nav.tabs button[data-view="commands"]')
+        page.wait_for_selector("#cmdTbody tr.cmd-row", timeout=30000)
+        heads = page.locator("#view-commands thead th").all_inner_texts()
+        ops_col = page.locator("#cmdTbody tr.cmd-row td:nth-child(8)").all_inner_texts()
+        check("V-A4.9", "命令监管列表有「操作者」窄列（审计号之后、操作之前）",
+              {"heads": heads, "operatorColumnSample": ops_col[:3]},
+              heads[-3:] == ["审计号", "操作者", "操作"] and len(ops_col) == page.locator("#cmdTbody tr.cmd-row").count())
+        page.locator("#cmdTbody tr.cmd-row").first.click()
+        page.wait_for_selector("#cmdTbody [data-detail-for] .cmd-payload", timeout=15000)
+        dtext = page.inner_text("#cmdTbody [data-detail-for]")
+        check("V-A4.9b", "详情弹层含操作者行", dtext.replace("\n", " | ")[:420], "签发人" in dtext)
+        shot(page, "V-A4.9-commands-operator-column")
+
+        # --- tracking loop on a faked command: 202 toast, row badge, 15s cadence, terminal toast
+        page.click('nav.tabs button[data-view="devices"]')
+        page.wait_for_selector("#devTbody tr[data-id]", timeout=30000)
+        state = mock_commands(page, 999001)
+        open_composer_from_row(page, D57["eui"])
+        created = console_create(page, D57["id"], 30)
+        page.wait_for_timeout(400)
+        toast = page.inner_text("#toasts .toast")
+        check("V-A4.10a", "提交 202 → toast（命令号+状态）→ 行徽标「排队中」→ 请求头带 X-Operator",
+              {"status": created["status"], "toast": toast, "badge": row_badge(page, D57["id"]),
+               "xOperator": created["xOperator"], "requestBody": created["requestBody"]},
+              created["status"] == 202 and toast == "已下发：命令 #999001 · 排队中"
+              and row_badge(page, D57["id"]) == ["排队中"] and created["xOperator"] == OPERATOR_ENC
+              and created["requestBody"] == want_payload)
+        shot(page, "V-A4.10-row-badge")
+        base = poll_count(reqs, 999001)
+        page.wait_for_timeout(17000)
+        check("V-A4.10b", "只为在途设备轮询：17s 内恰好 1 次命令详情请求（约 15s 一轮）",
+              {"before": base, "after": poll_count(reqs, 999001)}, poll_count(reqs, 999001) - base == 1)
+        state["status"] = "ACKED"
+        page.wait_for_function("() => Array.from(document.querySelectorAll('#toasts .toast'))"
+                               ".some(t => t.textContent.includes('已确认'))", timeout=30000)
+        check("V-A4.10c", "设备回执 → toast「已确认」+ 行徽标「已确认」",
+              {"toast": page.inner_text("#toasts .toast"), "badge": row_badge(page, D57["id"])},
+              "命令 #999001" in page.inner_text("#toasts .toast") and "已确认" in page.inner_text("#toasts .toast")
+              and row_badge(page, D57["id"]) == ["已确认"],
+              note="「已确认」口径 = 设备回执收到帧；是否采用以下一帧回读为准")
+
+        # --- stop conditions: each on a FRESH in-flight command, and each proves polling ran first
+        def fresh(cid):
+            mock_commands(page, cid)
+            open_composer_from_row(page, D57["eui"])
+            console_create(page, D57["id"], 30)
+            page.wait_for_timeout(17000)
+            return poll_count(reqs, cid)
+
+        def quiet_for(cid, seconds=33):
+            before = poll_count(reqs, cid)
+            page.wait_for_timeout(seconds * 1000)
+            return poll_count(reqs, cid) - before
+
+        n = fresh(999002)
+        open_drawer(page, D57["eui"])
+        page.click("#drawerClose")
+        page.wait_for_selector("#drawer:not(.open)", timeout=5000)
+        d = quiet_for(999002)
+        check("V-A4.11a", "关抽屉即停", {"pollsBeforeClose": n, "pollsIn33sAfter": d, "badge": row_badge(page, D57["id"])},
+              n >= 1 and d == 0 and row_badge(page, D57["id"]) == [])
+        n = fresh(999003)
+        page.click('nav.tabs button[data-view="commands"]')
+        page.wait_for_timeout(1200)
+        d = quiet_for(999003)
+        page.click('nav.tabs button[data-view="devices"]')
+        page.wait_for_selector("#devTbody tr[data-id]", timeout=30000)
+        page.wait_for_timeout(500)
+        check("V-A4.11b", "切页即停（切到命令监管）",
+              {"pollsBeforeSwitch": n, "pollsIn33sAfter": d, "badgeAfterReturn": row_badge(page, D57["id"])},
+              n >= 1 and d == 0 and row_badge(page, D57["id"]) == [])
+        n = fresh(999004)
+        page.evaluate("() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
+                      " document.dispatchEvent(new Event('visibilitychange')); }")
+        d = quiet_for(999004)
+        page.evaluate("() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});"
+                      " document.dispatchEvent(new Event('visibilitychange')); }")
+        check("V-A4.11c", "标签页隐藏即停",
+              {"pollsBeforeHide": n, "pollsIn33sAfter": d, "badge": row_badge(page, D57["id"])},
+              n >= 1 and d == 0 and row_badge(page, D57["id"]) == [],
+              note="无头浏览器无法真实切后台：覆盖 document.hidden 并派发 visibilitychange 模拟")
+        n = fresh(999005)
+        page.evaluate("() => { window.__realNow = window.__realNow || Date.now.bind(Date);"
+                      " window.__clockSkew = 61 * 60 * 1000;"
+                      " Date.now = () => window.__realNow() + window.__clockSkew; }")
+        page.wait_for_function("() => document.querySelectorAll('#devTbody tr[data-id=\"57\"] td:nth-child(8) .badge.working').length === 0",
+                               timeout=30000)
+        d = quiet_for(999005)
+        page.evaluate("() => { window.__clockSkew = 0; }")
+        check("V-A4.11d", "单设备 60 分钟上限",
+              {"pollsBeforeSkew": n, "pollsIn33sAfter": d, "badge": row_badge(page, D57["id"])},
+              n >= 1 and d == 0 and row_badge(page, D57["id"]) == [],
+              note="模拟时钟前移 61 分钟（真实 60 分钟不等待）")
+        check("V-A4.12", "全程浏览器控制台 0 报错、0 未捕获异常", errors, len(errors) == 0,
+              evidence("V-A4.12-console-errors", errors) if errors else None)
+        browser.close()
+
+    # --- operator registration prompt on a fresh profile
+    errors2, reqs2 = [], []
+    with sync_playwright() as p:
+        browser = launch(p)
+        page = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN").new_page()
+        attach(page, errors2, reqs2)
+        open_ledger(page)
+        row_send_button(show_row(page, D57["eui"])).click()
+        page.wait_for_selector("#modalMask:not(.composer) #opName", timeout=15000)
+        prompt_title = page.inner_text("#modalTitle")
+        page.fill("#opName", OPERATOR)
+        page.click("#modalConfirm")
+        page.wait_for_selector("#modalMask.composer #csIdle", timeout=30000)
+        stored = page.evaluate("() => localStorage.getItem('hkt-console-operator')")
+        check("V-A4.13", "未登记操作者时点「下发命令」先登记，保存后进入弹窗并写入本机",
+              {"prompt": prompt_title, "stored": stored, "errors": errors2},
+              prompt_title == "登记操作者" and stored == OPERATOR and not errors2)
+        browser.close()
+
+
+# -------------------------------------------------------------------- rest
+
+def cmd_rest(_args):
+    status, raw = http("GET", BASE + "/v3/api-docs")
+    docs = json.loads(raw) if status == 200 else {}
+    schemas = docs.get("components", {}).get("schemas", {})
+    ops = docs.get("paths", {})
+
+    def op(path, method):
+        return ops.get(path, {}).get(method, {})
+
+    def header_param(o):
+        return [p for p in o.get("parameters", []) if p.get("name") == "X-Operator"]
+    check("V-A0a", "swagger：列表/详情响应 schema 含 operator 字段",
+          {n: "operator" in (schemas.get(n, {}).get("properties") or {})
+           for n in ("CommandDetailResponse", "CommandListItemResponse")},
+          all("operator" in (schemas.get(n, {}).get("properties") or {})
+              for n in ("CommandDetailResponse", "CommandListItemResponse")))
+    hp_create, hp_cancel = header_param(op("/api/v1/devices/{deviceId}/commands", "post")), \
+        header_param(op("/api/v1/commands/{commandId}/cancel", "post"))
+    check("V-A0b", "swagger：create 与 cancel 都声明可选请求头 X-Operator（in=header, required=false）",
+          {"create": hp_create, "cancel": hp_cancel},
+          len(hp_create) == 1 and len(hp_cancel) == 1
+          and all(p.get("in") == "header" and not p.get("required") for p in hp_create + hp_cancel))
+
+    body = {"command": "setTimeSync", "payload": {}}
+    path_fake = "/api/v1/devices/%d/commands" % FAKE_ID
+    seen = {}
+
+    def failing_create(operator, payload=body, command="setTimeSync"):
+        return hub("POST", path_fake, {"command": command, "payload": payload}, operator=operator)
+
+    # rejections that happen BEFORE any side effect (no row, no queue call)
+    s, j = failing_create(OPERATOR_ENC, payload={"runMode": 0, "idleReportIntervalMinutes": 5}, command="setReportConfig")
+    seen["PAYLOAD_INVALID"] = (s, j.get("code"))
+    s, j = failing_create(OPERATOR_ENC, payload=None, command="reboot")
+    seen["COMMAND_NOT_SUPPORTED"] = (s, j.get("code"))
+    s, j = hub("POST", path_fake, body, project=None, operator=OPERATOR_ENC)
+    seen["MISSING_PROJECT_HEADER"] = (s, j.get("code"))
+    s_park, j_park = hub("POST", path_fake, body, project="PARKING", operator=OPERATOR_ENC)
+    s_missing, j_missing = hub("POST", "/api/v1/devices/999999999/commands", body, project="PARKING", operator=OPERATOR_ENC)
+    seen["DEVICE_NOT_FOUND"] = (s_park, j_park.get("code"))
+    want = {"DEVICE_NOT_FOUND": 404, "COMMAND_NOT_SUPPORTED": 422, "PAYLOAD_INVALID": 422,
+            "MISSING_PROJECT_HEADER": 400}
+    check("V-A0c", "错误码表不变（契约 §3）：拒绝类错误在携带 X-Operator 时仍返回原 code 与 HTTP 映射",
+          seen, all(seen.get(k) == (v, k) for k, v in want.items()),
+          note="另 4 枚见 V-A3.3（503）与 V-A3.7（409）；COMMAND_ALREADY_DELIVERED / DEVICE_NOT_DOWNLINK_CAPABLE 需 SENT 行或无 TB 绑定设备，dev 未触发，由单测覆盖")
+    check("V-A3.1", "越权：PARKING 头打 LIVESTOCK 设备 → 与「设备不存在」逐字相同的 404",
+          {"parking": {"status": s_park, "body": j_park}, "unknownDevice": {"status": s_missing, "body": j_missing}},
+          s_park == 404 and s_missing == 404 and j_park.get("code") == "DEVICE_NOT_FOUND"
+          and j_park.get("message") == j_missing.get("message"))
+    check("V-A3.2", "缺 X-Project → 400 MISSING_PROJECT_HEADER",
+          {"status": seen["MISSING_PROJECT_HEADER"][0], "code": seen["MISSING_PROJECT_HEADER"][1]},
+          seen["MISSING_PROJECT_HEADER"] == (400, "MISSING_PROJECT_HEADER"))
+
+    def newest():
+        _, page = hub("GET", "/api/v1/commands?deviceId=%d&limit=1" % FAKE_ID)
+        return (page.get("items") or [{}])[0] if isinstance(page, dict) else {}
+
+    s1, j1 = failing_create(OPERATOR_ENC)
+    row1 = newest()
+    evidence("V-A3.3-failed-create", {"status": s1, "body": j1, "row": row1})
+    seen["COMMAND_QUEUE_UNAVAILABLE"] = (s1, j1.get("code") if isinstance(j1, dict) else None)
+    check("V-A3.3", "设备 58 失败路径（TB 绑定为不存在的 UUID）：503 COMMAND_QUEUE_UNAVAILABLE + 行 FAILED + 操作者落库",
+          {"status": s1, "code": j1.get("code"), "rowStatus": row1.get("status"), "operator": row1.get("operator"),
+           "failureReason": (row1.get("failureReason") or "")[:90]},
+          s1 == 503 and j1.get("code") == "COMMAND_QUEUE_UNAVAILABLE" and row1.get("status") == "FAILED"
+          and bool(row1.get("failureReason")) and row1.get("operator") == OPERATOR_ENC)
+    failing_create("x" * 100)
+    row2 = newest()
+    failing_create("  ops\t-7f  ")
+    row3 = newest()
+    check("V-A3.4", "超长截断到 64；首尾空白与制表符被清理",
+          {"len": len(row2.get("operator") or ""), "head": (row2.get("operator") or "")[:6],
+           "ctrl": row3.get("operator")},
+          row2.get("operator") == "x" * 64 and row3.get("operator") == "ops-7f")
+    failing_create(None)
+    row4 = newest()
+    check("V-A3.5", "未带 X-Operator → 行 operator 为 null（不写空串）",
+          {"hasField": "operator" in row4, "operator": row4.get("operator", "absent")},
+          "operator" in row4 and row4["operator"] is None)
+    cid = row1.get("commandId")
+    s5, detail = hub("GET", "/api/v1/commands/%d" % cid)
+    s6, cross = hub("GET", "/api/v1/commands/%d" % cid, project="PARKING")
+    s7, leak = hub("GET", "/api/v1/commands?deviceId=%d" % FAKE_ID, project="PARKING")
+    check("V-A3.6", "详情回显 operator；跨项目读详情 404；跨项目列表不泄露（200 空列表）",
+          {"detailStatus": s5, "detailOperator": detail.get("operator"), "crossStatus": s6, "leakTotal": leak.get("total")},
+          s5 == 200 and detail.get("operator") == OPERATOR_ENC and s6 == 404 and s7 == 200 and leak.get("total") == 0)
+    s8, cancel_body = hub("POST", "/api/v1/commands/%d/cancel" % cid, project="LIVESTOCK", operator="someone-else")
+    _, after = hub("GET", "/api/v1/commands/%d" % cid)
+    check("V-A3.7", "cancel 带 X-Operator 打终态行 → 409 COMMAND_TERMINAL；操作者列保持签发人（取消者不落库）",
+          {"cancelStatus": s8, "code": cancel_body.get("code"), "operatorAfter": after.get("operator")},
+          s8 == 409 and cancel_body.get("code") == "COMMAND_TERMINAL" and after.get("operator") == OPERATOR_ENC)
+
+
+# ---------------------------------------------------------------- realtime
+
+def cmd_realtime(_args):
+    from playwright.sync_api import sync_playwright
+    errors, reqs = [], []
+    interval, last_frame = device_interval(D57["id"])
+    flying = in_flight(D57["id"])
+    pre_ok = interval == 1800 and not flying
+    check("V-A1.0", "前置：设备 57 期望间隔 1800s 且无在途命令", 
+          {"expectedInterval": interval, "lastFrameAt": last_frame,
+           "inFlight": [(c["commandId"], c["status"]) for c in flying]}, pre_ok,
+          note="不满足则不发命令：避免与在途命令互相 supersede")
+    if not pre_ok:
+        return
+    acked1, acked2 = {}, {}
+    try:
+        with sync_playwright() as p:
+            browser = launch(p)
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN",
+                                      timezone_id="Asia/Shanghai")
+            ctx.add_init_script("localStorage.setItem('hkt-console-operator', '%s');" % OPERATOR)
+            page = ctx.new_page()
+            attach(page, errors, reqs)
+            open_ledger(page)
+
+            # ---- V-A1: idle=20 from the ledger row button
+            open_composer_from_row(page, D57["eui"])
+            budget()
+            c1 = console_create(page, D57["id"], 20)
+            cid1 = (c1["body"] or {}).get("commandId")
+            page.wait_for_timeout(400)
+            check("V-A1.1", "控制台提交 idle=20 → 202 + toast + 行徽标「排队中」，请求头带 X-Operator",
+                  {"status": c1["status"], "commandId": cid1, "tbStatus": (c1["body"] or {}).get("status"),
+                   "toast": page.inner_text("#toasts .toast"), "badge": row_badge(page, D57["id"]),
+                   "xOperator": c1["xOperator"], "requestBody": c1["requestBody"]},
+                  c1["status"] == 202 and isinstance(cid1, int)
+                  and page.inner_text("#toasts .toast") == "已下发：命令 #%d · 排队中" % cid1
+                  and row_badge(page, D57["id"]) == ["排队中"] and c1["xOperator"] == OPERATOR_ENC)
+            if c1["status"] != 202 or not isinstance(cid1, int):
+                raise RuntimeError("create did not answer 202 — nothing to track")
+            shot(page, "V-A1.1-submitted")
+            open_drawer(page, D57["eui"])
+            page.wait_for_function(
+                "cid => { const l = document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"] [data-cs-label]');"
+                " return l && !l.textContent.includes('设置上报间隔'); }", arg=cid1, timeout=30000)
+            check("V-A1.2", "抽屉「下发记录」卡片出现该条（命令标签 + 操作者名）",
+                  {"label": page.inner_text('#csRecCard tr[data-cs-rec="%d"] [data-cs-label]' % cid1),
+                   "operator": page.inner_text('#csRecCard tr[data-cs-rec="%d"] td:nth-child(4)' % cid1),
+                   "badge": card_badge(page, cid1)},
+                  page.inner_text('#csRecCard tr[data-cs-rec="%d"] [data-cs-label]' % cid1) == "上报间隔 20 分钟"
+                  and page.inner_text('#csRecCard tr[data-cs-rec="%d"] td:nth-child(4)' % cid1) == OPERATOR,
+                  evidence=shot(page, "V-A1.2-drawer-card"))
+            sent = wait_command(cid1, {"SENT"}, 6 * 60, poll=5)
+            log("command %d: %s (sentAt=%s)" % (cid1, sent.get("status"), sent.get("sentAt")))
+            acked1 = wait_command(cid1, {"ACKED"}, 45 * 60, poll=5)
+            log("command %d: %s (ackedAt=%s)" % (cid1, acked1.get("status"), acked1.get("ackedAt")))
+            check("V-A1.3", "窗口后命令 ACKED（dev 日志 [AckMatcher] … ACKED）",
+                  {"status": acked1.get("status"), "sentAt": acked1.get("sentAt"), "ackedAt": acked1.get("ackedAt"),
+                   "failureReason": acked1.get("failureReason")},
+                  acked1.get("status") == "ACKED",
+                  evidence=evidence("V-A1.3-command", acked1),
+                  note="UNACKED = 窗口内未识别到 ACK 帧（结果未知，不是失败）" if acked1.get("status") == "UNACKED" else "")
+            if acked1.get("status") != "ACKED":
+                raise RuntimeError("V-A1 did not reach ACKED — restore decided by read-back in finally")
+            _, dev20 = hub("GET", "/api/v1/devices/%d" % D57["id"])
+            check("V-A1.4", "ACKED 后设备期望间隔回写 1200s（= idle 20 分钟 × 60）",
+                  dev20.get("expectedReportIntervalSeconds"), dev20.get("expectedReportIntervalSeconds") == 1200)
+
+            # ---- V-A2: restore idle=30 right away from the drawer header button.
+            # Sent within seconds of the ACK: the device's immediate report re-opens an RX
+            # window ~20-30s after the ACK, so the restore usually rides that window.
+            page.click("#drawerActions button[data-cs-send]")
+            page.wait_for_selector("#modalMask.composer #csIdle", timeout=30000)
+            budget()
+            c2 = console_create(page, D57["id"], 30)
+            cid2 = (c2["body"] or {}).get("commandId")
+            check("V-A2.0", "控制台（抽屉头部按钮）提交恢复 idle=30 → 202",
+                  {"status": c2["status"], "commandId": cid2, "requestBody": c2["requestBody"],
+                   "xOperator": c2["xOperator"]},
+                  c2["status"] == 202 and isinstance(cid2, int)
+                  and (c2["requestBody"] or {}).get("payload") == {"runMode": 0, "idleReportIntervalMinutes": 30})
+            if c2["status"] != 202 or not isinstance(cid2, int):
+                raise RuntimeError("restore create did not answer 202")
+            page.wait_for_function("cid => document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"]')"
+                                   " !== null", arg=cid2, timeout=30000)
+            check("V-A1.5", "卡片：恢复命令排队中，前一条已显示「已确认」",
+                  {"restore": card_badge(page, cid2), "previous": card_badge(page, cid1)},
+                  card_badge(page, cid2) == "排队中" and card_badge(page, cid1) == "已确认",
+                  evidence=shot(page, "V-A1.5-drawer-restoring"))
+            acked2 = wait_command(cid2, {"ACKED"}, 45 * 60, poll=5)
+            log("command %d: %s (ackedAt=%s)" % (cid2, acked2.get("status"), acked2.get("ackedAt")))
+            check("V-A2.1", "恢复命令 ACKED；GET /devices/57 expectedReportIntervalSeconds = 1800",
+                  {"commandId": cid2, "status": acked2.get("status"), "ackedAt": acked2.get("ackedAt"),
+                   "expectedInterval": device_interval(D57["id"])[0]},
+                  acked2.get("status") == "ACKED" and device_interval(D57["id"])[0] == 1800,
+                  evidence=evidence("V-A2.1-command", acked2))
+            if acked2.get("status") != "ACKED":
+                raise RuntimeError("restore did not reach ACKED — retried by restore in finally")
+            # the console's own 15s poll must follow the restore to 已确认 (badge on row + card)
+            page.wait_for_function(
+                "cid => { const b = document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"] .badge');"
+                " return b && b.textContent.trim() === '已确认'; }", arg=cid2, timeout=40000)
+            page.wait_for_timeout(1200)
+            check("V-A2.2", "控制台自行跟到「已确认」：下发记录卡片 + 台账行徽标",
+                  {"card": card_badge(page, cid2), "rowBadge": row_badge(page, D57["id"])},
+                  card_badge(page, cid2) == "已确认" and row_badge(page, D57["id"]) == ["已确认"],
+                  evidence=shot(page, "V-A2.2-drawer-restored"))
+            page.click("#drawerClose")
+            page.wait_for_selector("#drawer:not(.open)", timeout=5000)
+
+            # ---- operator visible in the supervision list and in its detail
+            page.click('nav.tabs button[data-view="commands"]')
+            page.wait_for_selector("#cmdTbody tr.cmd-row", timeout=30000)
+            page.fill("#cmdFltDevice", str(D57["id"]))
+            page.wait_for_function(
+                "ids => ids.every(i => document.querySelector('#cmdTbody tr.cmd-row[data-id=\"' + i + '\"]'))",
+                arg=[cid1, cid2], timeout=30000)
+            ops = [page.inner_text('#cmdTbody tr.cmd-row[data-id="%d"] td:nth-child(8)' % c) for c in (cid1, cid2)]
+            page.locator('#cmdTbody tr.cmd-row[data-id="%d"]' % cid2).click()
+            page.wait_for_selector('#cmdTbody [data-detail-for="%d"] .cmd-payload' % cid2, timeout=15000)
+            dtxt = page.inner_text('#cmdTbody [data-detail-for="%d"]' % cid2)
+            shot(page, "V-A2.3-commands-operator")
+            _, d1 = hub("GET", "/api/v1/commands/%d" % cid1)
+            _, lst = hub("GET", "/api/v1/commands?deviceId=%d&limit=2" % D57["id"])
+            check("V-A2.3", "操作者名三处可见：下发记录卡片（V-A1.2）+ 命令监管列表列 + 详情弹窗；REST 列表/详情回显 operator",
+                  {"listColumn": ops, "detailHasOperator": OPERATOR in dtxt,
+                   "restDetail": d1.get("operator"), "restList": [i.get("operator") for i in lst.get("items", [])]},
+                  ops == [OPERATOR, OPERATOR] and OPERATOR in dtxt
+                  and d1.get("operator") == OPERATOR_ENC
+                  and [i.get("operator") for i in lst.get("items", [])] == [OPERATOR_ENC, OPERATOR_ENC],
+                  note="控制台发的是 percent-encoded 值，后端原样存储，控制台解码显示")
+            check("V-A2.5", "浏览器全程 0 报错、0 未捕获异常", errors, len(errors) == 0,
+                  evidence=evidence("V-A2.5-console-errors", errors) if errors else None)
+            browser.close()
+            result = {"cid1": cid1, "cid2": cid2}
+    finally:
+        # whatever happened above (including a crash), the device must not stay on idle=20
+        try:
+            readback_report("V-A2.4", iso_ms(acked1["ackedAt"]) if acked1.get("ackedAt") else None,
+                            iso_ms(acked2["ackedAt"]) if acked2.get("ackedAt") else None)
+        except Exception as e:
+            check("V-A2.4", "TB 回读帧取证", "error: %s" % e, None)
+        cmd_restore(_args)
+    check("V-A2.6", "设备 57 下行帧数 ≤ 12（本轮）", FRAME_BUDGET["57"], FRAME_BUDGET["57"] <= BUDGET_CAP,
+          note="真机只动了设备 57；设备 58 只走失败路径，不产生下行帧；设备 56 本工单未下发")
+
+
+def readback_report(cid, after_a1_ms, after_a2_ms):
+    """Read-back frames between the two ACKs: the report right after V-A1 must show idle=20."""
+    if not after_a1_ms:
+        check(cid, "TB 回读帧：V-A1 之后设备配置为 runMode=0 / idle=20", "V-A1 未 ACKED，无回读窗口", None)
+        return
+    end = after_a2_ms or int(time.time() * 1000)
+    hits = readbacks(D57["tb"], after_a1_ms - 2000, end + 2000)
+    evidence("V-A2.4-tb-readbacks", {"acked1": after_a1_ms, "acked2": after_a2_ms, "readbacks": hits})
+    ok20 = any(rb["runMode"] == 0 and rb["idleMinutes"] == 20 for _, rb in hits)
+    check(cid, "TB 回读帧：V-A1 ACK 之后的上报帧尾 0x39 快照为 runMode=0 / idle=20（设备确实采用）",
+          [(ts, rb["runMode"], rb["idleMinutes"]) for ts, rb in hits], ok20,
+          note="回读 = 上报帧尾 16 字节的 0x39 配置快照（设备当前生效配置的权威来源）")
+
+
+def cmd_restore(_args):
+    flying = in_flight(D57["id"])
+    if flying:
+        log("device 57 in-flight: %s — waiting for them to settle" % [(c["commandId"], c["status"]) for c in flying])
+        for c in flying:
+            wait_command(c["commandId"], {"ACKED"}, 66 * 60, poll=10)
+
+    def settled_readback(since_ms):
+        """Newest 0x39 read-back at or after the newest ACK of the device (polled: the
+        device reports ~20-30s after applying a write). None when no frame showed up."""
+        _, page = hub("GET", "/api/v1/commands?deviceId=%d&limit=5" % D57["id"])
+        acks = [iso_ms(c["ackedAt"]) for c in (page.get("items") or []) if c.get("ackedAt")]
+        last_ack = max(acks) if acks else 0
+        deadline = time.time() + 150
+        newest = None
+        while True:
+            hits = readbacks(D57["tb"], since_ms)
+            newest = hits[-1] if hits else newest
+            if newest and newest[0] >= last_ack - 1000:
+                return newest
+            if time.time() >= deadline:
+                return newest
+            time.sleep(10)
+
+    interval, _ = device_interval(D57["id"])
+    try:
+        newest = settled_readback(int(time.time() * 1000) - 65 * 60 * 1000)
+    except Exception as e:
+        check("V-A2.7", "收尾：设备 57 = runMode=0 / idle=30（TB 回读核对）", "TB telemetry unavailable: %s" % e, None)
+        return
+    is_30 = bool(newest) and newest[1]["runMode"] == 0 and newest[1]["idleMinutes"] == 30
+    row = None
+    if interval != 1800 or not is_30:
+        since_ms = int(time.time() * 1000)
+        budget()
+        status, created = hub("POST", "/api/v1/devices/%d/commands" % D57["id"],
+                              {"command": "setReportConfig", "payload": {"runMode": 0, "idleReportIntervalMinutes": 30},
+                               "supersede": True, "ttlSeconds": 86400}, operator=OPERATOR_ENC)
+        log("restore via REST: %s %s" % (status, created))
+        if status != 202:
+            check("V-A2.7", "收尾：设备 57 = runMode=0 / idle=30（TB 回读核对）",
+                  {"restore": "create answered %s" % status, "expectedInterval": interval, "newestReadback": newest}, False)
+            return
+        row = wait_command(created["commandId"], {"ACKED"}, 66 * 60, poll=10)
+        log("restore command %s: %s" % (created["commandId"], (row or {}).get("status")))
+        interval, _ = device_interval(D57["id"])
+        if row and row.get("ackedAt"):
+            newest = settled_readback(since_ms)
+        is_30 = bool(newest) and newest[1]["runMode"] == 0 and newest[1]["idleMinutes"] == 30
+    evidence("V-A2.7-restore-readback", {"restoreCommand": row, "expectedInterval": interval, "newestReadback": newest})
+    check("V-A2.7", "收尾：设备 57 = runMode=0 / idle=30（期望间隔 1800 且最新 0x39 回读帧 idle=30）",
+          {"expectedInterval": interval, "restoreCommandStatus": (row or {}).get("status") if row else "not needed",
+           "newestReadback": newest}, interval == 1800 and is_30,
+          note="判定同时看 DeviceHub 期望间隔列与 TB 回读帧：ACK 丢失时列可能仍是 1800 而设备实际不是 30 分钟")
+    check("V-A2.8", "设备 56（本工单未下发）期望间隔仍为 1800", device_interval(56)[0], device_interval(56)[0] == 1800)
+
+
+# ------------------------------------------------------------------ migration
+
+DEV_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "hkt@172.17.10.206"]
+PSQL = "docker exec devicehub-postgres psql -U devicehub -d devicehub -Atc"
+V10_COMMENT = ("operator = X-Operator header at creation (auditable issuer); "
+               "cancel operator not recorded this phase")
+
+
+def ssh206(cmd, timeout=240):
+    r = subprocess.run(DEV_SSH + [cmd], capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout, r.stderr
+
+
+def sql206(sql):
+    rc, out, err = ssh206('%s "%s"' % (PSQL, sql.replace("\\", "\\\\").replace('"', '\\"')))
+    if rc != 0:
+        raise RuntimeError("psql failed: %s %s" % (out[:200], err[:200]))
+    return out.strip()
+
+
+def cmd_freshdb(_args):
+    """Flyway V1..V10 from scratch: the deployed image is started once against an
+    empty schema (same recipe as the MR-4 L1 fresh-db gate), then dropped. The
+    schema has no rows, so the throw-away instance emits nothing and touches no
+    device."""
+    schema = "e2e_fresh_v10"
+    _, image, _ = ssh206("docker inspect devicehub-app --format '{{.Config.Image}}'")
+    image = image.strip()
+    check("V-F0", "dev 镜像已识别（一次性容器用它跑迁移）", image, bool(image))
+    if not image:
+        return
+    sql206("CREATE SCHEMA IF NOT EXISTS %s;" % schema)
+    before = sql206("SELECT count(*) FROM public.flyway_schema_history")
+    run = ("docker rm -f devicehub-e2e-fresh >/dev/null 2>&1; "
+           "NET=$(docker inspect devicehub-app --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}'); "
+           "DBU=$(docker exec devicehub-app printenv DB_USERNAME); "
+           "DBP=$(docker exec devicehub-app printenv DB_PASSWORD); "
+           "docker run -d --name devicehub-e2e-fresh --network \"$NET\" "
+           "-e DB_URL='jdbc:postgresql://postgres:5432/devicehub?currentSchema=%s' "
+           "-e DB_USERNAME=\"$DBU\" -e DB_PASSWORD=\"$DBP\" "
+           "-e TB_ENABLED=false -e TB_WS_ENABLED=false -e NS_ENABLED=false -e BACKUP_CHANNEL_ENABLED=false "
+           "-e DEVICEHUB_QUALITY_RETENTION_ENABLED=false -e TB_MAPPING_AUTO_FIX_ENABLED=false "
+           "-e DEVICEHUB_COMMANDS_REAPER_ENABLED=false -e DEVICEHUB_ALARM_NOTIFY_ENABLED=false "
+           "%s >/dev/null && echo STARTED") % (schema, image)
+    _, out, err = ssh206(run)
+    started = "STARTED" in out
+    applied, excerpt = None, ""
+    deadline = time.time() + 240
+    while time.time() < deadline:
+        _, logs, _ = ssh206("docker logs devicehub-e2e-fresh 2>&1 | grep -i 'flyway\\|migrat' | tail -40")
+        m = re.search(r"Successfully applied (\d+) migrations?", logs)
+        if m:
+            applied, excerpt = int(m.group(1)), logs.strip().splitlines()[-3:]
+            break
+        time.sleep(5)
+    rows = sql206("SELECT version FROM %s.flyway_schema_history WHERE success ORDER BY installed_rank" % schema).split()
+    check("V-F1", "全新 schema：Flyway V1→V10 共 10 个版本全部 success", {"applied": applied, "versions": rows},
+          applied == 10 and rows == [str(i) for i in range(1, 11)],
+          evidence=evidence("V-F1-flyway-log", {"logTail": excerpt, "versions": rows, "started": started,
+                                                 "stderr": err[-300:] if not started else ""}))
+    col = sql206("SELECT column_name || '|' || data_type || '|' || coalesce(character_maximum_length::text, '') "
+                 "|| '|' || is_nullable FROM information_schema.columns WHERE table_schema = '%s' "
+                 "AND table_name = 'device_commands' AND column_name = 'operator'" % schema)
+    comment = sql206("SELECT col_description('%s.device_commands'::regclass, attnum) FROM pg_attribute "
+                     "WHERE attrelid = '%s.device_commands'::regclass AND attname = 'operator'" % (schema, schema))
+    check("V-F2", "V10：operator VARCHAR(64) NULL + 列注释（与提示词 A.1 逐字一致）", {"column": col, "comment": comment},
+          col == "operator|character varying|64|YES" and comment == V10_COMMENT)
+    ssh206("docker rm -f devicehub-e2e-fresh")
+    sql206("DROP SCHEMA %s CASCADE;" % schema)
+    after = sql206("SELECT count(*) FROM public.flyway_schema_history")
+    left = sql206("SELECT count(*) FROM information_schema.schemata WHERE schema_name = '%s'" % schema)
+    running = ssh206("docker ps -q -f name=^devicehub-e2e-fresh$")[1].strip()
+    check("V-F3", "一次性容器与临时 schema 已清理；dev 公共 schema 的迁移历史未变",
+          {"publicHistoryBefore": before, "publicHistoryAfter": after, "schemaLeft": left, "containerLeft": running},
+          started and before == after and left == "0" and running == "")
+
+
+def cmd_deployed(_args):
+    """Public schema of dev after the deploy: V10 applied, existing rows untouched, clean startup."""
+    history = sql206("SELECT version || '|' || success FROM public.flyway_schema_history ORDER BY installed_rank").split()
+    check("V-D1", "dev 公共库：Flyway 历史含 V10 且 success，V1–V9 原样",
+          history, history[-2:] == ["9|t", "10|t"] and history[:-1] == [("%d|t" % i) for i in range(1, 10)])
+    col = sql206("SELECT column_name || '|' || data_type || '|' || coalesce(character_maximum_length::text, '') "
+                 "|| '|' || is_nullable FROM information_schema.columns WHERE table_schema = 'public' "
+                 "AND table_name = 'device_commands' AND column_name = 'operator'")
+    check("V-D2", "dev 公共库：device_commands.operator VARCHAR(64) NULL", col, col == "operator|character varying|64|YES")
+    shape = sql206("SELECT count(*) || '|' || count(*) FILTER (WHERE operator IS NULL) || '|' || coalesce(max(id)::text, '') "
+                   "FROM public.device_commands")
+    total, nulls, max_id = shape.split("|")
+    check("V-D3", "dev 公共库：迁移只加列，存量行 operator 全为 NULL、行数与最大号未变",
+          {"total": total, "operatorNull": nulls, "maxId": max_id}, total == nulls,
+          note="部署前记录见 V-D0")
+    _, log_tail, _ = ssh206("docker logs --since 20m devicehub-app 2>&1 | grep -E 'ERROR|Exception' | grep -v "
+                            "'ch.qos.logback\\|LOG_FILE\\|Nacos' | tail -5; "
+                            "docker logs --since 20m devicehub-app 2>&1 | grep -E 'ERROR|Exception' | grep -v "
+                            "'ch.qos.logback\\|LOG_FILE\\|Nacos' | wc -l")
+    lines = [l for l in log_tail.strip().splitlines() if l.strip()]
+    check("V-D4", "启动后应用日志无 ERROR / 异常（Nacos 客户端噪声除外）", lines[-1] if lines else "0", 
+          (lines[-1].strip() if lines else "0") == "0", evidence=evidence("V-D4-app-log", lines))
+    status, body = http("GET", BASE + "/actuator/health")
+    check("V-D5", "/actuator/health = UP", "%s %s" % (status, body[:80]), status == 200 and '"UP"' in body)
+
+
+def cmd_predeploy(_args):
+    """Snapshot taken right before the deploy; V-D3 compares against it."""
+    shape = sql206("SELECT count(*) || '|' || coalesce(max(id)::text, '') FROM public.device_commands")
+    history = sql206("SELECT version || '|' || success FROM public.flyway_schema_history ORDER BY installed_rank").split()
+    interval57, last57 = device_interval(D57["id"])
+    interval56, last56 = device_interval(56)
+    flying57, flying56 = in_flight(D57["id"]), in_flight(56)
+    minute = int(datetime.now().strftime("%M"))
+    check("V-D0", "部署前基线：V1–V9 已应用、无 V10；设备 56/57 期望间隔 1800 且无在途命令；当前分钟不在两台设备开窗 ±2 分钟内",
+          {"deviceCommands": shape, "history": history[-2:], "device57": [interval57, last57],
+           "device56": [interval56, last56], "inFlight57": len(flying57), "inFlight56": len(flying56), "minute": minute},
+          history[-1] == "9|t" and interval57 == 1800 and interval56 == 1800 and not flying57 and not flying56
+          and not any(abs((minute - w) % 60) <= 2 for w in (21, 51, 19, 49)),
+          note="开窗时刻按 prompt §1：设备 56 ≈ :21/:51、设备 57 ≈ :03/:33（实测已漂移到 :19/:49），四个分钟数都避开")
+
+
+# -------------------------------------------------------------------- main
+
+def main():
+    global BASE, OUT
+    ap = argparse.ArgumentParser()
+    ap.add_argument("layer", choices=["smoke", "rest", "realtime", "restore", "freshdb", "deployed", "predeploy"])
+    ap.add_argument("--base", default=DEFAULT_BASE, help="DeviceHub base URL (dev tunnel or a local preview proxy)")
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+    BASE = args.base.rstrip("/")
+    OUT = args.out or os.path.join("docs/features/device-commands/verification/20261123-console-send")
+    os.makedirs(OUT, exist_ok=True)
+    state_path = os.path.join(OUT, "state.json")
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, encoding="utf-8") as f:
+                prev = json.load(f)
+            CHECKS.extend(prev.get("checks", []))
+            FRAME_BUDGET.update(prev.get("frameBudget", {}))
+        except Exception as e:
+            print("state.json unreadable (%s) — starting a fresh ledger" % e)
+    globals()["cmd_" + args.layer](args)
+    save_state()
+    counts = summary_md()
+    print("PASS=%d FAIL=%d BLOCKED=%d frames(57)=%d -> %s" % (
+        counts["PASS"], counts["FAIL"], counts["BLOCKED"], FRAME_BUDGET["57"], OUT), flush=True)
+    sys.exit(1 if counts["FAIL"] else 0)
+
+
+if __name__ == "__main__":
+    main()
