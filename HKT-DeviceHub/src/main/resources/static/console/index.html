@@ -188,7 +188,7 @@ td .eui { font-family: var(--mono); font-size: 12.5px; color: var(--accent); }
 .drawer.open { transform: translateX(0); }
 .drawer-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--border); }
 .drawer-head .eui { font-family: var(--mono); font-size: 15px; }
-.drawer-head .close { margin-left: auto; color: var(--text-dim); font-size: 20px; padding: 0 var(--space-2); border-radius: var(--radius); }
+.drawer-head .close { margin-left: 0; color: var(--text-dim); font-size: 20px; padding: 0 var(--space-2); border-radius: var(--radius); }
 .drawer-head .close:hover { color: var(--text); background: var(--bg-inset); }
 .drawer-body { overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
 .drawer h4 { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .6px; margin-bottom: var(--space-2); }
@@ -442,6 +442,56 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
   padding: var(--space-2) var(--space-3); font-family: var(--mono); font-size: 12px;
   word-break: break-all; white-space: pre-wrap; margin: 0 0 var(--space-3); color: var(--text);
 }
+.cmd-op { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.toast.click { cursor: pointer; }
+.toast.click:hover { border-color: var(--accent); }
+
+/* ============ 台账：下发命令（console-command-send-design §2–§6） ============ */
+/* Composer rides the shared confirm modal in "composer" mode: wider, plain title, body in the UI font. */
+#modalMask.composer .modal { width: 640px; max-height: calc(100vh - 32px); overflow-y: auto; }
+#modalMask.composer .modal h3 { color: var(--text); }
+#modalMask.composer .mono-box { background: transparent; border: none; padding: 0; margin: 0; font-family: inherit; font-size: 13px; }
+.cmd-seg { display: flex; gap: var(--space-2); margin: var(--space-3) 0; }
+.cmd-seg button { flex: 1; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-inset); color: var(--text-dim); }
+.cmd-seg button.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; }
+.cmd-ctx { background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: 13px; margin-bottom: var(--space-3); }
+.cmd-ctx .kv .v { white-space: normal; }
+.cmd-notice { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: 13px; color: var(--warn); }
+.cmd-field { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.cmd-field > label { min-width: 128px; color: var(--text-dim); font-size: 13px; }
+.cmd-field > label.check { min-width: 0; color: var(--text); display: inline-flex; align-items: center; gap: var(--space-2); }
+.cmd-field > label.inline { min-width: auto; }
+.cmd-slot .cmd-field > label:first-child { min-width: 96px; }   /* keeps one window on a single line at the 640px modal */
+.cmd-field input[type=number], .cmd-field input[type=time] {
+  width: 96px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2); outline: none;
+}
+.cmd-field input[type=time] { width: 116px; }
+.cmd-field input.invalid { border-color: var(--danger); }
+.cmd-chips { display: inline-flex; gap: var(--space-1); flex-wrap: wrap; }
+.cmd-chips button { font-size: 12px; padding: 1px var(--space-2); border: 1px solid var(--border); border-radius: 999px; color: var(--text-dim); }
+.cmd-chips button:hover { border-color: var(--accent); color: var(--accent); }
+.cmd-preview { font-size: 13px; color: var(--text); margin: var(--space-1) 0 var(--space-2) 136px; }
+.cmd-preview .warn-text { color: var(--warn); }
+.cmd-adv { border: 1px solid var(--border); border-radius: var(--radius); margin: var(--space-2) 0 var(--space-3); }
+.cmd-adv > summary { cursor: pointer; padding: var(--space-2) var(--space-3); list-style: none; }
+.cmd-adv > summary::-webkit-details-marker { display: none; }
+.cmd-adv > summary::before { content: "▸ "; color: var(--text-dim); }
+.cmd-adv[open] > summary::before { content: "▾ "; }
+.cmd-adv .adv-body { padding: 0 var(--space-3) var(--space-3); border-top: 1px solid var(--border); }
+.cmd-slot { margin-top: var(--space-2); padding: var(--space-2); border: 1px dashed var(--border); border-radius: var(--radius); }
+.cmd-slot .t { font-size: 12px; color: var(--text-dim); margin-bottom: var(--space-1); }
+.cmd-radio { display: inline-flex; align-items: center; gap: 4px; margin-right: var(--space-2); font-size: 13px; }
+.cmd-hint { font-size: 12.5px; color: var(--text-dim); }
+.cmd-err { color: var(--danger); font-size: 13px; min-height: 20px; margin-top: var(--space-2); }
+.cmd-foot-payload { font-family: var(--mono); font-size: 12px; color: var(--text-dim); word-break: break-all; margin-bottom: var(--space-4); }
+.drawer-head #drawerActions { margin-left: auto; margin-right: var(--space-2); display: inline-flex; align-items: center; gap: var(--space-2); }
+.cmd-rec-table { width: 100%; min-width: 0; font-size: 12.5px; }
+.cmd-rec-table td, .cmd-rec-table th { padding: var(--space-1) var(--space-2); white-space: normal; }
+.cmd-rec-table .cmd-op { max-width: 110px; }
+.cs-rec-detail > td { background: var(--bg-inset); white-space: normal; }
+.cs-rec-actions { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
+.cs-rec-actions a { font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -664,6 +714,7 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
               <th>命令号</th><th title="设备 EUI（DevEUI）；灰色 #数字为 registered_devices.id（接口用的设备号）">设备 EUI</th><th>命令</th><th>状态</th><th>创建时间</th>
               <th title="投递时刻（TB DELIVERED）/ 确认时刻（设备 ACK），未发生显示 —">投递 / 确认</th>
               <th title="correlation_id = 下行帧 seq，仅事后审计对账，非匹配键（spec §5.3）">审计号</th>
+              <th title="签发人 = 创建命令时的 X-Operator 请求头（V10）；创建时未带头的显示 —">操作者</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -751,6 +802,7 @@ tbody tr.flash-fail { animation: flashFail 1.5s ease-out; }
   <div class="drawer-head">
     <span class="eui" id="drawerEui"></span>
     <span id="drawerBadges"></span>
+    <span id="drawerActions"></span>
     <button class="close" id="drawerClose" title="关闭">×</button>
   </div>
   <div class="drawer-body" id="drawerBody"></div>
@@ -847,12 +899,17 @@ function humanizeInterval(sec) {
   if (sec % 60 === 0) return (sec / 60) + 'min';
   return sec + 's';
 }
-function toast(msg, isErr) {
+function toast(msg, isErr, onClick) {
   const el = document.createElement('div');
-  el.className = 'toast' + (isErr ? ' err' : '');
+  el.className = 'toast' + (isErr ? ' err' : '') + (onClick ? ' click' : '');
   el.innerHTML = '<i class="dot ' + (isErr ? 'danger' : 'ok') + '"></i>' + esc(msg);
+  if (onClick) {
+    /* actionable toast (design §4: "已下发：命令 #269" jumps to the supervision row) — lingers longer so it can be clicked */
+    el.title = '点击查看命令监管';
+    el.addEventListener('click', () => { el.remove(); onClick(); });
+  }
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), 3600);
+  setTimeout(() => el.remove(), onClick ? 8000 : 3600);
 }
 
 /* ================= 视图切换（含 hash 路由） ================= */
@@ -866,6 +923,8 @@ function switchView(name, skipHash) {
     $('#tabs button[data-view="' + v + '"]').classList.toggle('active', v === name);
   });
   if (!skipHash) history.replaceState(null, '', '#/' + name);
+  /* leaving the ledger stops the in-flight command tracking (design §4: no polling for a view nobody is looking at) */
+  if (name !== 'devices') stopCmdWatch();
   if (name === 'dashboard') refreshDashboard();
   else if (name === 'devices') refreshDevices();
   else if (name === 'commands') refreshCommands();
@@ -1522,6 +1581,7 @@ function renderDeviceRows() {
     const running = regOps[d.id] === 'running';
     const trace = regTrace[d.devEui];
     const regFailed = trace && trace.result === 'FAILED';
+    const sendOff = sendDisabledReason(d);
     return '<tr data-id="' + d.id + '"' + (isAbnormal(d) ? ' class="abnormal"' : '') + '>' +
     '<td><span class="eui">' + esc(d.devEui) + '</span></td>' +
     '<td><span class="badge proj">' + d.project + '</span></td>' +
@@ -1532,9 +1592,12 @@ function renderDeviceRows() {
     '<td>' + lightHtml(d.health) + '</td>' +
     '<td>' + (running
       ? '<span class="badge proj working">注册中</span>'
-      : statusBadge(d) + (regFailed ? ' <span class="badge danger" title="重新注册失败：' + esc(trace.error || '') + '（结果枚举 FAILED）">失败</span>' : '')) + '</td>' +
+      : statusBadge(d) + (regFailed ? ' <span class="badge danger" title="重新注册失败：' + esc(trace.error || '') + '（结果枚举 FAILED）">失败</span>' : '')) +
+      csRowBadge(d.id) + '</td>' +
     '<td><span class="row-actions">' +
       '<button class="btn ghost sm" data-act="detail" data-id="' + d.id + '"' + (running ? ' disabled' : '') + '>详情</button>' +
+      '<button class="btn sm" data-act="send" data-id="' + d.id + '"' + (sendOff || running ? ' disabled' : '') +
+        ' title="' + esc(sendOff || '下发下行命令（设置上报间隔 / 时间同步）') + '">下发命令</button>' +
       '<button class="btn ghost sm" data-act="rereg" data-id="' + d.id + '"' + (running ? ' disabled' : '') + '>' + (running ? '<span class="spinner"></span> 注册中' : '重新注册') + '</button>' +
       '<button class="btn ghost sm" data-act="reconcile" data-id="' + d.id + '"' + (running ? ' disabled' : '') + '>对账定位</button>' +
     '</span></td></tr>';
@@ -1554,6 +1617,7 @@ $('#devTbody').addEventListener('click', e => {
     const id = +actBtn.dataset.id;
     const row = devPageData.content.find(d => d.id === id);
     if (actBtn.dataset.act === 'detail') openDrawer(id);
+    else if (actBtn.dataset.act === 'send') openCommandComposer(id, row);
     else if (actBtn.dataset.act === 'rereg') startReregister(row);
     else if (actBtn.dataset.act === 'reconcile') startReconcile(row);
     return;
@@ -1629,6 +1693,659 @@ async function startReconcile(row) {
   } catch (e) { toast('对账失败：' + e.message, true); }
 }
 
+/* ================= 台账：下发命令（console-command-send-design §2–§7） =================
+   Single-device composer in the ledger (row button + drawer header button), the
+   post-submit in-flight tracking and the drawer "下发记录" card. Requests go
+   through ledgerApi(): the ledger spans both projects, so X-Project comes from
+   the device row — never from the commands-view selector — and every POST
+   carries the registered operator as X-Operator (same convention as api()). */
+const CS_POLL_MS = 15000;                 // design §4: 15s, in-flight devices only
+const CS_WATCH_MAX_MS = 60 * 60 * 1000;   // per-device tracking cap: 60 minutes
+const CS_LINGER_MS = 60000;               // a terminal badge stays this long, then leaves the row
+const CS_MIN_MINUTES = 10, CS_MAX_MINUTES = 1440;   // platform floor / cap (contract §4.1)
+const CS_FACTORY_DEFAULT_MINUTES = 30;    // tracker factory cadence (M0 real-device evidence)
+const CS_TTL_OPTIONS = [[3600, '1 小时'], [21600, '6 小时'], [86400, '24 小时'], [604800, '7 天']];
+const CS_TYPE_LABELS = { setReportConfig: '设置上报间隔', setTimeSync: '时间同步' };
+const CS_ADV_NOTE = '实验性（真机已验证调度生效，采用与否以回读为准）';
+const CS_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/* contract error code → operator wording (design §5); PAYLOAD_INVALID appends the backend field message */
+const CS_ERRORS = {
+  DEVICE_NOT_FOUND: '设备不存在或不属于当前项目',
+  COMMAND_NOT_SUPPORTED: '该设备型号不支持此命令',
+  DEVICE_NOT_DOWNLINK_CAPABLE: '设备未绑定 ThingsBoard，无法下行',
+  PAYLOAD_INVALID: '参数不合法：',
+  MISSING_PROJECT_HEADER: '请求缺少项目头（X-Project）',
+  COMMAND_QUEUE_UNAVAILABLE: '下行队列不可用（ThingsBoard 不可达），命令已记为失败，可稍后重发'
+};
+const CS_TERMINAL_TIP = {
+  UNACKED: '结果未知（不是失败），可在命令监管重发',
+  FAILED: '点击行打开详情可重发',
+  EXPIRED: '有效期已过仍未投递，点击行打开详情可重发',
+  SUPERSEDED: '被同设备的新同类命令替换'
+};
+
+let csComposer = null;        // open composer session (null = closed)
+let csClockTimer = null;      // 1s clock behind the setTimeSync preview
+const csWatch = new Map();    // deviceId -> { project, commandId, command, status, failureReason, startedAt, doneAt }
+let csWatchTimer = null;      // the single 15s tracker; alive only while csWatch is non-empty
+let csLocateId = null;        // command row to pin open on the next commands-view paint
+let csLocated = null;         // pinned row still waiting to be scrolled into view
+let csDrawerDev = null;       // device detail of the open drawer
+let csDrawerCmds = [];        // latest 5 commands of the open drawer
+let csDrawerError = null;     // last "下发记录" load failure (null = loaded)
+let csDrawerSeq = 0;          // openDrawer() request sequence — last click wins
+const csRecOpen = new Set();  // expanded "下发记录" rows
+const csDetailCache = new Map(); // commandId -> { updatedAt, detail }; updatedAt is the list row's, so a transition re-fetches
+
+function csInFlight(status) { return status === 'PENDING' || status === 'SENT'; }
+function csStatusLabel(status) { return (CMD_STATES[status] || { label: status }).label; }
+/* " 10 分钟" / " 1 小时" — the leading space keeps phrases like "每 10 分钟上报" in one piece */
+function csFmtMinutes(m) { return m == null ? '—' : (m % 60 ? ' ' + m + ' 分钟' : ' ' + (m / 60) + ' 小时'); }
+function csToMinutes(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
+function csIntInRange(v) { return /^\d+$/.test(v) && +v >= CS_MIN_MINUTES && +v <= CS_MAX_MINUTES; }
+
+function sendDisabledReason(d) {
+  /* design §2 button table, judged in order; capabilities are read AFTER the
+     click (the list endpoint does not carry them), so they are not a reason here */
+  if (d.status !== 'ACTIVE') return '设备未处于正常状态';
+  if (!d.tbDeviceId) return '设备未绑定 ThingsBoard，无法下行';
+  return '';
+}
+
+function csSendButton(d) {
+  const off = sendDisabledReason(d);
+  return '<button type="button" class="btn sm" data-cs-send="' + d.id + '"' + (off ? ' disabled' : '') +
+    ' title="' + esc(off || '下发下行命令（设置上报间隔 / 时间同步）') + '">下发命令</button>';
+}
+
+/* The console sends X-Operator percent-encoded (api() convention: raw CJK hangs
+   fetch). Show the readable name; a value cut at the 64-char column width may
+   end in a dangling escape, which is trimmed before decoding. */
+function operatorLabel(v) {
+  if (v == null || v === '') return '';
+  const s = String(v);
+  try { return decodeURIComponent(s); } catch (e) { /* not valid percent-encoding */ }
+  const trimmed = s.replace(/%[0-9A-Fa-f]?$/, '');
+  if (trimmed !== s) { try { return decodeURIComponent(trimmed); } catch (e2) { /* fall through */ } }
+  return s;
+}
+
+/* api() twin for ledger-originated command calls. Besides the per-device
+   X-Project, the thrown error keeps status + contract code so the composer can
+   map a rejection to operator wording (api() only keeps the message). */
+async function ledgerApi(path, project, opts) {
+  opts = opts || {};
+  const headers = Object.assign({}, opts.headers, { 'X-Project': project });
+  if (opts.body) headers['Content-Type'] = 'application/json';
+  if (OPERATOR && opts.method && opts.method !== 'GET') headers['X-Operator'] = encodeURIComponent(OPERATOR);
+  const r = await fetch(API + path, Object.assign({}, opts, { headers }));
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* non-json body */ }
+  if (!r.ok) {
+    const err = new Error(j && j.message ? j.message : 'HTTP ' + r.status);
+    err.status = r.status;
+    err.code = j && j.code;   // contract §3 machine code (absent on query-parameter 400s)
+    throw err;
+  }
+  return j;
+}
+
+/* ---- post-submit tracking: the ledger row badge + the single 15s tracker ---- */
+
+function csRowBadge(deviceId) {
+  const w = csWatch.get(deviceId);
+  if (!w) return '';
+  const meta = CMD_STATES[w.status] || { cls: '', label: w.status };
+  const flying = csInFlight(w.status);
+  const why = flying ? '等待设备下一次上报后下发' : (w.failureReason || CS_TERMINAL_TIP[w.status] || '');
+  return ' <span class="badge ' + meta.cls + (flying ? ' working' : '') + '" title="命令 #' + w.commandId +
+    ' · ' + meta.label + (why ? '：' + esc(why) : '') + '">' + esc(meta.label) + '</span>';
+}
+
+function startCmdWatch(deviceId, project, info) {
+  const same = w => w && w.commandId === info.commandId;
+  const prev = csWatch.get(deviceId);
+  csWatch.set(deviceId, {
+    project, commandId: info.commandId, command: info.command, status: info.status,
+    failureReason: info.failureReason || '',
+    startedAt: same(prev) ? prev.startedAt : Date.now(),
+    doneAt: same(prev) ? prev.doneAt : null
+  });
+  if (!csWatchTimer) csWatchTimer = setInterval(csWatchTick, CS_POLL_MS);
+  if (devPageData && currentView === 'devices') renderDeviceRows();
+}
+
+/* The stop conditions of design §4 — leaving the ledger view, closing the
+   drawer, tab hidden — all land here; the 60-minute per-device cap expires
+   inside the tick. Stopping drops the row badges: a frozen badge would lie. */
+function stopCmdWatch() {
+  if (csWatchTimer) { clearInterval(csWatchTimer); csWatchTimer = null; }
+  if (!csWatch.size) return;
+  csWatch.clear();
+  if (devPageData && currentView === 'devices') renderDeviceRows();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopCmdWatch(); });
+
+async function csWatchTick() {
+  if (document.hidden || currentView !== 'devices') return;
+  const now = Date.now();
+  let expired = false;
+  for (const entry of Array.from(csWatch)) {
+    const w = entry[1];
+    if (!csInFlight(w.status)) {
+      if (now - w.doneAt >= CS_LINGER_MS) { csWatch.delete(entry[0]); expired = true; }   // terminal badge lingered long enough
+      continue;
+    }
+    if (now - w.startedAt >= CS_WATCH_MAX_MS) { csWatch.delete(entry[0]); expired = true; continue; }
+    try {
+      /* the specific command, not the device's newest in-flight row: another
+         issuer's command on the same device must not mask ours */
+      const d = await ledgerApi('/commands/' + w.commandId, w.project);
+      if (csWatch.get(entry[0]) !== w) continue;   // stopped or re-aimed while this poll was in flight
+      if (d.status === w.status) continue;
+      w.status = d.status;
+      w.failureReason = d.failureReason || '';
+      if (!csInFlight(d.status)) { w.doneAt = Date.now(); csNotifyTerminal(w); }
+      csWatchChanged(entry[0]);
+    } catch (e) { /* one failed poll is not a verdict — keep the badge, retry next tick */ }
+  }
+  /* an expired entry leaves its row badge now, not at the next 30s ledger refresh */
+  if (expired && devPageData && currentView === 'devices') renderDeviceRows();
+  if (!csWatch.size && csWatchTimer) { clearInterval(csWatchTimer); csWatchTimer = null; }
+}
+
+function csNotifyTerminal(w) {
+  const what = '命令 #' + w.commandId + '（' + (CS_TYPE_LABELS[w.command] || w.command) + '）';
+  /* "已确认" = the device acknowledged RECEIVING the frame; adoption is a read-back question */
+  if (w.status === 'ACKED') toast(what + ' 已确认：设备已回执收到帧，是否采用以下一帧回读为准');
+  else if (w.status === 'UNACKED') toast(what + ' 未确认：结果未知（不是失败），可在命令监管重发', true);
+  else if (w.status === 'FAILED') toast(what + ' 失败' + (w.failureReason ? '：' + w.failureReason : ''), true);
+  else if (w.status === 'EXPIRED') toast(what + ' 已过期：有效期已过仍未投递', true);
+  /* SUPERSEDED / CANCELLED only change the row badge */
+}
+
+function csWatchChanged(deviceId) {
+  if (devPageData && currentView === 'devices') renderDeviceRows();
+  const drawer = $('#drawer');
+  if (drawer.classList.contains('open') && drawer.dataset.devId === String(deviceId)) csRefreshDrawerCard();
+}
+
+/* ---- the composer ---- */
+
+function csMinutesOf(seconds) {
+  const m = Math.round((seconds || 0) / 60);
+  return csIntInRange(String(m)) ? m : CS_FACTORY_DEFAULT_MINUTES;
+}
+
+/* default form value = the device's current period, in the form's unit */
+function csPeriodText(seconds) {
+  return seconds > 0 && seconds % 60 === 0 ? csFmtMinutes(seconds / 60).trim() : humanizeInterval(seconds);
+}
+
+async function openCommandComposer(id) {
+  /* design §8 #2: every command carries the registered operator — register first */
+  await ensureOperator();
+  let d;
+  try { d = await api('/devices/' + id); }
+  catch (e) { toast('设备详情加载失败：' + e.message, true); return; }
+
+  const caps = d.capabilities || {};
+  /* fixed order (design §3: 设置上报间隔 leads), intersected with the device whitelist */
+  const types = ['setReportConfig', 'setTimeSync'].filter(t => Array.isArray(caps.commands) && caps.commands.includes(t));
+  let blocked = '';
+  if (!sendDisabledReason(d)) {
+    if (caps.downlink !== true) blocked = '该型号不支持下行（capabilities.downlink 不为 true）';
+    else if (!types.length) blocked = '该型号没有可用命令（capabilities.commands 不含一期命令）';
+  }
+  const minutes = csMinutesOf(d.expectedReportIntervalSeconds);
+  let inFlight = [];
+  try {
+    const page = await ledgerApi('/commands?deviceId=' + id + '&limit=5', d.project);
+    inFlight = (page.items || []).filter(c => csInFlight(c.status));
+  } catch (e) { /* the supersede-off hint degrades to nothing */ }
+
+  csComposer = {
+    device: d, types, type: types[0] || 'setReportConfig',
+    blocked, idle: minutes, free: minutes,
+    slots: [{ int: '10', start: '08:00', end: '18:00' }, { int: '', start: '', end: '' }],
+    supersede: true, ttl: 86400, inFlight, submitting: false, submitError: ''
+  };
+  openModal(csComposerHtml(), () => { submitComposer(); return false; }, {
+    title: '下发命令 · ' + d.devEui,
+    desc: '命令经 DeviceHub → ThingsBoard 队列下发；设备为 Class A，收到与否取决于它的上报节奏。',
+    confirmText: '确认下发', confirmDisabled: !!blocked, composer: true, danger: false
+  });
+  csBindComposer();
+  csPaint();
+}
+
+function csSlotHtml(i, title) {
+  const s = csComposer.slots[i];
+  return '<div class="cmd-slot" data-cs-slot="' + i + '"><div class="t">' + title + '</div>' +
+    '<div class="cmd-field" style="margin-bottom:0">' +
+    '<label>间隔（分钟）</label><input type="number" class="cs-int" min="10" max="1440" step="1" value="' + esc(s.int) + '">' +
+    '<label class="inline">开始</label><input type="time" class="cs-start" value="' + esc(s.start) + '">' +
+    '<label class="inline">结束</label><input type="time" class="cs-end" value="' + esc(s.end) + '">' +
+    '</div></div>';
+}
+
+function csComposerHtml() {
+  const c = csComposer, d = c.device;
+  const report = c.type === 'setReportConfig';
+  return '<div class="cmd-seg" id="csSeg">' + c.types.map(t =>
+      '<button type="button" data-cs-type="' + t + '"' + (t === c.type ? ' class="on"' : '') + '>' + CS_TYPE_LABELS[t] + '</button>'
+    ).join('') + '</div>' +
+    (c.blocked ? '<div class="cmd-notice">' + esc(c.blocked) + '</div>' : '') +
+    '<div class="cmd-ctx">' +
+      '<div class="kv"><span class="k">设备现状</span><span class="v">当前上报周期（期望间隔）<b>' + esc(csPeriodText(d.expectedReportIntervalSeconds)) +
+        '</b> · 最近一帧 ' + esc(relTime(d.lastFrameAt)) + '</span></div>' +
+      '<div class="kv"><span class="k">何时送达</span><span class="v">Class A 设备：命令在设备下一次上报后下发，最长约等一个上报周期</span></div>' +
+    '</div>' +
+    '<div id="csReport"' + (report ? '' : ' hidden') + '>' +
+      '<div class="cmd-field"><label>上报间隔（分钟）</label><input type="number" id="csIdle" min="10" max="1440" step="1" value="' + c.idle + '">' +
+        '<span class="cmd-chips" id="csChips">' + [10, 20, 30, 60].map(v => '<button type="button" data-cs-chip="' + v + '">' + v + '</button>').join('') + '</span></div>' +
+      '<div class="cmd-preview" id="csPreview"></div>' +
+      '<details class="cmd-adv" id="csAdv"><summary>高级：按时间段设置不同间隔 <span class="badge warn" title="' + esc(CS_ADV_NOTE) + '">实验性</span></summary>' +
+        '<div class="adv-body">' +
+          '<div class="cmd-hint" style="color:var(--warn);margin-bottom:var(--space-1)">' + esc(CS_ADV_NOTE) + '</div>' +
+          csSlotHtml(0, '时段 1（必填）') +
+          csSlotHtml(1, '时段 2（选填，留空则全天只有时段 1）') +
+          '<div class="cmd-field" style="margin-top:var(--space-2)"><label>空闲时段间隔</label><input type="number" id="csFree" min="10" max="1440" step="1" value="' + c.free + '">' +
+            ' <span class="cmd-hint">不在任何时段内时使用，默认 = 设备当前周期</span></div>' +
+        '</div>' +
+      '</details>' +
+    '</div>' +
+    '<div id="csSync"' + (report ? ' hidden' : '') + '><div class="cmd-ctx">将把服务器当前时间写入设备时钟：<b class="mono" id="csNow">—</b>（UTC+8）。设备收到后会立即定位并补报一帧。</div></div>' +
+    '<div class="cmd-field" style="margin-top:var(--space-2)"><label class="check"><input type="checkbox" id="csSupersede" checked> 替换在途同类命令</label>' +
+      '<span class="cmd-hint">设备已有在途命令时自动作废旧命令（推荐）</span></div>' +
+    '<div class="cmd-hint" id="csInFlight" style="margin-bottom:var(--space-2)"></div>' +
+    '<div class="cmd-field"><label>有效期</label>' + CS_TTL_OPTIONS.map(o =>
+      '<span class="cmd-radio"><input type="radio" name="csTtl" value="' + o[0] + '"' + (o[0] === c.ttl ? ' checked' : '') + '>' + o[1] + '</span>'
+    ).join('') + '<span class="cmd-hint">设备长期离线时到期作废，不会在重新上线后突然生效</span></div>' +
+    '<div class="cmd-hint">提交后：排队中 →（设备上报后）已投递 →（设备回执）已确认</div>' +
+    '<div class="cmd-err" id="csErr" role="alert"></div>' +
+    '<div class="cmd-foot-payload" id="csPayload"></div>';
+}
+
+function csBindComposer() {
+  const box = $('#modalTarget');
+  const edit = () => { if (csComposer) { csComposer.submitError = ''; } csPaint(); };
+  $('#csSeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-cs-type]');
+    if (!b || !csComposer) return;
+    csComposer.type = b.dataset.csType;
+    csComposer.submitError = '';
+    $$('#csSeg button').forEach(x => x.classList.toggle('on', x === b));
+    $('#csReport').hidden = csComposer.type !== 'setReportConfig';
+    $('#csSync').hidden = csComposer.type !== 'setTimeSync';
+    csPaint();
+  });
+  $('#csChips').addEventListener('click', e => {
+    const b = e.target.closest('button[data-cs-chip]');
+    if (!b) return;
+    $('#csIdle').value = b.dataset.csChip;
+    edit();
+  });
+  $('#csAdv').addEventListener('toggle', edit);
+  ['csIdle', 'csFree', 'csSupersede'].forEach(id => $('#' + id).addEventListener('input', edit));
+  box.querySelectorAll('.cmd-slot input, input[name="csTtl"]').forEach(i => i.addEventListener('input', edit));
+  box.querySelectorAll('.cmd-slot input, input[name="csTtl"]').forEach(i => i.addEventListener('change', edit));
+}
+
+/* the form as typed right now */
+function csForm() {
+  return {
+    advOpen: $('#csAdv').open,
+    idle: $('#csIdle').value.trim(),
+    free: $('#csFree').value.trim(),
+    supersede: $('#csSupersede').checked,
+    ttl: +($('#modalTarget input[name="csTtl"]:checked') || {}).value || 86400,
+    slots: $$('#modalTarget .cmd-slot').map(s => ({
+      int: s.querySelector('.cs-int').value.trim(),
+      start: s.querySelector('.cs-start').value,
+      end: s.querySelector('.cs-end').value
+    }))
+  };
+}
+
+/* Same rules as the backend validator (ReportConfigPayload, contract §4.1) so a
+   422 is caught before the POST; the backend stays the final judge. */
+function csValidate(f) {
+  if (csComposer.type === 'setTimeSync') return '';
+  if (!f.advOpen) return csIntInRange(f.idle) ? '' : '上报间隔须为 ' + CS_MIN_MINUTES + '–' + CS_MAX_MINUTES + ' 的整数分钟';
+  /* advanced: up to two windows + the idle interval for the remaining time */
+  const defined = [];
+  for (let i = 0; i < 2; i++) {
+    const s = f.slots[i];
+    if (!s.int && !s.start && !s.end) {
+      if (i === 0) return '请填写时段 1 的间隔、开始与结束时间';
+      continue;
+    }
+    if (!csIntInRange(s.int)) return '时段 ' + (i + 1) + ' 的间隔须为 ' + CS_MIN_MINUTES + '–' + CS_MAX_MINUTES + ' 的整数分钟';
+    if (!CS_TIME_RE.test(s.start) || !CS_TIME_RE.test(s.end)) return '请填写时段 ' + (i + 1) + ' 的开始与结束时间';
+    if (s.start === s.end) return '时段 ' + (i + 1) + ' 的开始与结束不能相同';
+    defined.push(s);
+  }
+  if (defined.length === 2) {
+    /* half-open [from, to) segments on the 0..1440 line; a window crossing
+       midnight contributes two — touching endpoints stay legal */
+    const expand = s => { const a = csToMinutes(s.start), b = csToMinutes(s.end); return a < b ? [[a, b]] : [[a, 1440], [0, b]]; };
+    for (const x of expand(defined[0])) for (const y of expand(defined[1])) {
+      if (x[0] < y[1] && y[0] < x[1]) return '两个时段不能重叠';
+    }
+  }
+  return csIntInRange(f.free) ? '' : '空闲时段间隔须为 ' + CS_MIN_MINUTES + '–' + CS_MAX_MINUTES + ' 的整数分钟';
+}
+
+/* { payload, preview } for the form; payload is null while the input is invalid */
+function csBuild(f) {
+  const dense = m => m < CS_FACTORY_DEFAULT_MINUTES;
+  const battery = ' · <span class="warn-text">比出厂默认（30 分钟）更密，将缩短电池寿命</span>';
+  if (csComposer.type === 'setTimeSync') return { payload: {}, preview: '' };
+  if (!f.advOpen) {
+    if (!csIntInRange(f.idle)) return { payload: null, preview: '' };
+    const idle = +f.idle, frames = 1440 / idle;
+    return {
+      payload: { runMode: 0, idleReportIntervalMinutes: idle },
+      preview: '固定间隔：每天' + (Number.isInteger(frames) ? ' ' : '约 ') + Math.round(frames) + ' 帧' + (dense(idle) ? battery : '')
+    };
+  }
+  const slots = f.slots.filter(s => s.int && s.start && s.end);
+  if (!slots.length || csValidate(f)) return { payload: null, preview: '' };
+  const span = s => { const n = csToMinutes(s.end) - csToMinutes(s.start); return n > 0 ? n : n + 1440; };
+  const busy = slots.reduce((a, s) => a + span(s), 0);
+  const frames = slots.reduce((a, s) => a + Math.ceil(span(s) / +s.int), 0) + Math.round((1440 - busy) / +f.free);
+  return {
+    /* field order = the backend's canonical echo (runMode, idle, slots; start, end, interval) */
+    payload: {
+      runMode: 1, idleReportIntervalMinutes: +f.free,
+      slots: slots.map(s => ({ start: s.start, end: s.end, intervalMinutes: +s.int }))
+    },
+    preview: slots.map(s => s.start + '–' + s.end + ' 每' + csFmtMinutes(+s.int) + '上报').join('，') +
+      '，其余时间每' + csFmtMinutes(+f.free) + '上报 · 每天约 ' + frames + ' 帧' +
+      (slots.some(s => dense(+s.int)) || dense(+f.free) ? battery : '')
+  };
+}
+
+function csSubmitErrorText(e) {
+  const known = CS_ERRORS[e.code];
+  if (!known) return '下发失败：' + e.message;
+  return e.code === 'PAYLOAD_INVALID' ? known + e.message : known;
+}
+
+function csPaint() {
+  const c = csComposer;
+  if (!c) return;
+  const f = csForm();
+  const built = csBuild(f);
+  const err = csValidate(f);
+  /* live field highlight on the offending number inputs only */
+  $('#csIdle').classList.toggle('invalid', !f.advOpen && !csIntInRange(f.idle));
+  $('#csFree').classList.toggle('invalid', f.advOpen && !csIntInRange(f.free));
+  $$('#modalTarget .cmd-slot').forEach((s, i) => s.querySelector('.cs-int').classList.toggle('invalid', f.advOpen && !csIntInRange(f.slots[i].int)));
+  $('#csErr').textContent = err || c.submitError;
+  $('#csPreview').innerHTML = built.preview;
+  $('#csPayload').textContent = JSON.stringify({ command: c.type, payload: built.payload == null ? '…' : built.payload, supersede: f.supersede, ttlSeconds: f.ttl });
+  /* design §3.3: supersede off while the device still has in-flight commands */
+  $('#csInFlight').textContent = !f.supersede && c.inFlight.length
+    ? '该设备已有 ' + c.inFlight.length + ' 条在途命令（' + c.inFlight.map(x => '#' + x.commandId + ' ' + csStatusLabel(x.status)).join('、') + '），新命令将排在其后'
+    : '';
+  /* live clock behind the setTimeSync preview: runs only while that tab is shown */
+  if (c.type === 'setTimeSync') {
+    $('#csNow').textContent = csShanghaiNow();
+    if (!csClockTimer) csClockTimer = setInterval(() => { if (csComposer) $('#csNow').textContent = csShanghaiNow(); }, 1000);
+  } else if (csClockTimer) {
+    clearInterval(csClockTimer); csClockTimer = null;
+  }
+}
+
+/* UTC+8 wall clock, the zone the 0x80 frame carries (spec §8) */
+function csShanghaiNow() {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+  }).formatToParts(new Date());
+  const get = t => parts.find(p => p.type === t).value;
+  return get('year') + '-' + get('month') + '-' + get('day') + ' ' + get('hour') + ':' + get('minute') + ':' + get('second');
+}
+
+async function submitComposer() {
+  const c = csComposer;
+  if (!c || c.submitting || c.blocked) return;
+  const f = csForm();
+  if (csValidate(f)) { csPaint(); return; }
+  const built = csBuild(f);
+  const btn = $('#modalConfirm');
+  c.submitting = true;
+  c.submitError = '';
+  btn.disabled = true;
+  btn.textContent = '下发中…';   /* design §3.3: no double submit while the request is in flight */
+  try {
+    const r = await ledgerApi('/devices/' + c.device.id + '/commands', c.device.project, {
+      method: 'POST',
+      body: JSON.stringify({ command: c.type, payload: built.payload, supersede: f.supersede, ttlSeconds: f.ttl })
+    });
+    csCloseComposer();
+    const status = r.status || 'PENDING';
+    toast('已下发：命令 #' + r.commandId + ' · ' + csStatusLabel(status), false, () => gotoCommandsFor(c.device, r.commandId));
+    startCmdWatch(c.device.id, c.device.project, { commandId: r.commandId, command: c.type, status });
+    /* an open drawer for this device re-reads so the new row shows up at once */
+    csWatchChanged(c.device.id);
+  } catch (e) {
+    c.submitError = csSubmitErrorText(e);
+    csPaint();
+    /* a 503 already left a FAILED row behind — let an open drawer show it */
+    if (e.status === 503) csWatchChanged(c.device.id);
+  } finally {
+    c.submitting = false;
+    btn.disabled = !!c.blocked;
+    btn.textContent = '确认下发';
+  }
+}
+
+function csCloseComposer() {
+  if (csClockTimer) { clearInterval(csClockTimer); csClockTimer = null; }
+  csComposer = null;
+  $('#modalMask').classList.remove('composer');
+  closeModal();
+}
+
+/* "已下发" toast and the drawer "查看全部": land on the supervision view with
+   the device filter applied and the given row pinned open. */
+function gotoCommandsFor(device, locateId) {
+  const sel = $('#cmdFltProject');
+  if (sel.value !== device.project) {
+    sel.value = device.project;
+    /* same reset as the selector's own change handler, minus its refresh */
+    cmdOffset = 0;
+    cmdExpanded.clear();
+    cmdDetailCache.clear();
+    cmdDeviceCache.clear();
+  }
+  $('#cmdFltDevice').value = String(device.id);
+  /* the other filters are reset so the target row is actually on the page */
+  $('#cmdFltCommand').value = '';
+  $('#cmdFltFrom').value = '';
+  $('#cmdFltTo').value = '';
+  setStatusChips([]);
+  csLocateId = locateId || null;
+  cmdOffset = 0;
+  /* switchView refreshes with the filter in place; if a refresh is already in
+     flight that call is dropped (cmdInFlight guard) — flag it so the settled
+     request re-runs with the new filter instead of painting the old one */
+  if (cmdInFlight) cmdDirty = true;
+  switchView('commands');
+}
+
+function csConsumeLocate(items) {
+  if (csLocateId == null) return;
+  /* not on the answer (filter drift, another page): drop the request rather than
+     scrolling to that row at some later, unrelated paint */
+  if (items.some(c => c.commandId === csLocateId)) {
+    cmdExpanded.add(csLocateId);
+    csLocated = csLocateId;
+  }
+  csLocateId = null;
+}
+
+function csScrollToLocated() {
+  if (csLocated == null) return;
+  const cell = document.querySelector('#cmdTbody [data-detail-for="' + csLocated + '"]');
+  if (cell) {
+    cell.scrollIntoView({ block: 'center' });
+    csLocated = null;
+  }
+}
+
+/* ---- drawer "下发记录" card (design §6) ---- */
+
+async function csLoadDrawerCommands(d) {
+  try {
+    const page = await ledgerApi('/commands?deviceId=' + d.id + '&limit=5', d.project);
+    csDrawerCmds = page.items || [];
+    csDrawerError = null;
+  } catch (e) {
+    /* the previous list is kept: a failed re-read must not blank a painted card */
+    csDrawerError = e.message;
+  }
+}
+
+function csShortTime(iso) { return iso ? fmtAbs(iso).slice(5) : '—'; }   // "11-23 09:38"
+
+function csConfigLabel(p) {
+  if (!p || typeof p !== 'object') return CS_TYPE_LABELS.setReportConfig;
+  if (p.runMode === 1) return '分时段上报 · 空闲' + csFmtMinutes(p.idleReportIntervalMinutes);
+  return '上报间隔' + csFmtMinutes(p.idleReportIntervalMinutes);
+}
+
+function csRecordsHtml() {
+  if (csDrawerError) {
+    return '<div class="error-state small"><p>✕ 下发记录加载失败：' + esc(csDrawerError) + '</p><button class="btn ghost" data-cs-retry>重试</button></div>';
+  }
+  if (!csDrawerCmds.length) {
+    return '<div class="empty-state small"><span class="icon" style="color:var(--text-dim)">◇</span>暂无下发记录</div>';
+  }
+  return '<div class="table-wrap"><table class="cmd-rec-table"><thead><tr><th>时间</th><th>命令</th><th>状态</th><th>操作者</th></tr></thead><tbody>' +
+    csDrawerCmds.map(c => {
+      const retriable = c.status === 'FAILED' || c.status === 'EXPIRED' || c.status === 'UNACKED';
+      return '<tr data-cs-rec="' + c.commandId + '">' +
+        '<td class="mono">' + esc(csShortTime(c.createdAt)) + '</td>' +
+        '<td data-cs-label="' + c.commandId + '">' + esc(CS_TYPE_LABELS[c.command] || c.command) + '</td>' +
+        '<td>' + cmdStatusBadge(c.status) +
+          (c.status === 'FAILED' && c.failureReason
+            ? '<div class="cmd-hint" style="color:var(--danger);max-width:180px" title="' + esc(c.failureReason) + '">' + esc(c.failureReason) + '</div>'
+            : c.status === 'UNACKED' ? '<div class="cmd-hint">结果未知，不是失败</div>'
+            : c.status === 'EXPIRED' ? '<div class="cmd-hint">有效期已过仍未投递</div>' : '') +
+        '</td>' +
+        '<td class="mono cmd-op" title="' + esc(operatorLabel(c.operator)) + '">' + esc(operatorLabel(c.operator) || '—') + '</td>' +
+      '</tr>' +
+      (csRecOpen.has(c.commandId)
+        ? '<tr class="cs-rec-detail"><td colspan="4" data-cs-detail="' + c.commandId + '" data-cs-retriable="' + (retriable ? 1 : 0) + '"><div class="dim">加载中…</div></td></tr>'
+        : '');
+    }).join('') + '</tbody></table></div>';
+}
+
+function csPaintRecords() {
+  const card = $('#csRecCard');
+  if (!card) return;
+  card.innerHTML = csRecordsHtml();
+  csHydrateRecords();
+}
+
+/* The payload lives on the detail projection only: fetch it for the interval
+   label of setReportConfig rows and for the expanded rows. Cached on the list
+   row's updatedAt, so an unchanged 15s tick costs no request. */
+function csHydrateRecords() {
+  const d = csDrawerDev;
+  if (!d) return;
+  csDrawerCmds.forEach(c => {
+    if (c.command !== 'setReportConfig' && !csRecOpen.has(c.commandId)) return;
+    const hit = csDetailCache.get(c.commandId);
+    const pending = hit && hit.updatedAt === c.updatedAt
+      ? Promise.resolve(hit.detail)
+      : ledgerApi('/commands/' + c.commandId, d.project).then(detail => {
+          csDetailCache.set(c.commandId, { updatedAt: c.updatedAt, detail });
+          return detail;
+        });
+    pending.then(detail => {
+      if (csDrawerDev !== d || !$('#drawer').classList.contains('open')) return;
+      const label = document.querySelector('[data-cs-label="' + c.commandId + '"]');
+      if (label && c.command === 'setReportConfig') label.textContent = csConfigLabel(detail.payload);
+      const cell = document.querySelector('[data-cs-detail="' + c.commandId + '"]');
+      if (!cell) return;   // collapsed again while fetching
+      cell.innerHTML = cmdDetailBody(detail) +
+        (cell.dataset.csRetriable === '1'
+          ? '<div class="cs-rec-actions"><button class="btn sm" data-cs-resend="' + c.commandId + '">重发（新建命令重试）</button></div>'
+          : '');
+    }, () => {
+      const cell = document.querySelector('[data-cs-detail="' + c.commandId + '"]');
+      if (cell && csDrawerDev === d) cell.innerHTML = '<div class="error-state small"><p>✕ 详情加载失败</p></div>';
+    });
+  });
+}
+
+async function csRefreshDrawerCard() {
+  const drawer = $('#drawer');
+  const d = csDrawerDev;
+  if (!d || !drawer.classList.contains('open') || drawer.dataset.devId !== String(d.id)) return;
+  const error = csDrawerError;
+  await csLoadDrawerCommands(d);
+  /* a failed re-read keeps the last painted card rather than blanking it */
+  if (csDrawerError && !error) return;
+  if (csDrawerDev === d && drawer.classList.contains('open')) csPaintRecords();
+}
+
+function csConfirmResend(commandId) {
+  const c = csDrawerCmds.find(x => x.commandId === commandId);
+  const d = csDrawerDev;
+  if (!c || !d) return;
+  openModal(
+    '<div>命令号：<b style="color:var(--text)">' + c.commandId + '</b>（' + esc(c.status) + '）· 设备 ' + esc(d.devEui) +
+    ' · ' + esc(CS_TYPE_LABELS[c.command] || c.command) + '</div>' +
+    '<div style="margin-top:6px">重发 = 以相同的命令与参数新建一条命令（在途旧命令自动作废；0x39/0x80 设备端为幂等写）。终态旧命令不复活，审计链完整。</div>',
+    () => { csResend(d, c); return false; },
+    { title: '⚠ 重发命令（新建命令重试）', desc: '重试语义 = 新建命令：', confirmText: '确认重发' });
+}
+
+async function csResend(d, c) {
+  const btn = $('#modalConfirm');
+  btn.disabled = true;
+  btn.textContent = '下发中…';
+  try {
+    /* payload echo lives on the detail projection, not the list row */
+    const detail = await ledgerApi('/commands/' + c.commandId, d.project);
+    const r = await ledgerApi('/devices/' + d.id + '/commands', d.project, {
+      method: 'POST',
+      body: JSON.stringify({ command: c.command, payload: detail.payload || {}, supersede: true })
+    });
+    closeModal();
+    toast('已重发：新命令 ' + r.commandId + ' · ' + csStatusLabel(r.status || 'PENDING'), false, () => gotoCommandsFor(d, r.commandId));
+    startCmdWatch(d.id, d.project, { commandId: r.commandId, command: c.command, status: r.status || 'PENDING' });
+    csWatchChanged(d.id);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = '确认重发';
+    toast('重发失败：' + csSubmitErrorText(e), true);
+  }
+}
+
+$('#drawerActions').addEventListener('click', e => {
+  const b = e.target.closest('button[data-cs-send]');
+  if (b && !b.disabled) openCommandComposer(+b.dataset.csSend);
+});
+$('#drawerBody').addEventListener('click', e => {
+  const all = e.target.closest('[data-cs-all]');
+  if (all) { e.preventDefault(); if (csDrawerDev) gotoCommandsFor(csDrawerDev, null); return; }
+  if (e.target.closest('[data-cs-retry]')) { if (csDrawerDev) openDrawer(csDrawerDev.id); return; }
+  const resend = e.target.closest('[data-cs-resend]');
+  if (resend) { e.stopPropagation(); csConfirmResend(+resend.dataset.csResend); return; }
+  const tr = e.target.closest('tr[data-cs-rec]');
+  if (!tr) return;
+  const id = +tr.dataset.csRec;
+  if (csRecOpen.has(id)) csRecOpen.delete(id); else csRecOpen.add(id);
+  csPaintRecords();
+});
+
 /* ================= 详情抽屉 ================= */
 function regTraceHtml(d) {
   const lr = regTrace[d.devEui];
@@ -1643,23 +2360,36 @@ function regTraceHtml(d) {
       : '');
 }
 async function openDrawer(id) {
+  const seq = ++csDrawerSeq;   // two quick clicks on different rows: the last one wins
   const drawer = $('#drawer');
   drawer.dataset.devId = String(id);
   $('#drawerEui').textContent = '加载中…';
   $('#drawerBadges').innerHTML = '';
+  $('#drawerActions').innerHTML = '';
   $('#drawerBody').innerHTML = '<div class="sk" style="height:120px"></div><div class="sk" style="height:160px"></div><div class="sk" style="height:180px"></div>';
   drawer.classList.add('open');
   $('#drawerMask').classList.add('open');
   let d;
   try { d = await api('/devices/' + id); }
   catch (e) {
+    if (seq !== csDrawerSeq) return;
+    csDrawerDev = null;
     $('#drawerBody').innerHTML = '<div class="error-state"><p>✕ 详情加载失败：' + esc(e.message) + '</p>' +
       '<button class="btn ghost" data-drawer-reload="' + id + '">重试</button></div>';
     $('#drawerBody').querySelector('[data-drawer-reload]').addEventListener('click', () => openDrawer(id));
     return;
   }
+  if (seq !== csDrawerSeq) return;
+  csDrawerDev = d;
+  csDrawerCmds = [];
+  csRecOpen.clear();
+  csDetailCache.clear();
+  /* "下发记录" card (design §6): the latest 5 commands of this device */
+  await csLoadDrawerCommands(d);
+  if (seq !== csDrawerSeq) return;
   $('#drawerEui').textContent = d.devEui;
   $('#drawerBadges').innerHTML = '<span class="badge proj">' + d.project + '</span> ' + statusBadge(d);
+  $('#drawerActions').innerHTML = csSendButton(d);
   const caps = d.capabilities ? Object.keys(d.capabilities).filter(k => d.capabilities[k]) : [];
   const timeline = LIGHT_KEYS.map((k, i) => {
     const ok = d.health && d.health[k];
@@ -1683,6 +2413,8 @@ async function openDrawer(id) {
       '<div class="kv"><span class="k">capabilities</span><span class="tags">' + (caps.length ? caps.map(c => '<span class="badge">' + esc(c) + '</span>').join('') : '<span class="dim">—</span>') + '</span></div>' +
       regTraceHtml(d) +
     '</div></div>' +
+    '<div><h4>下发记录 <span style="float:right;font-weight:400;text-transform:none;letter-spacing:0"><a href="#/commands" data-cs-all="' + d.id + '">查看全部 →</a></span></h4>' +
+      '<div class="card" style="padding:var(--space-3)"><div id="csRecCard"></div></div></div>' +
     '<div><h4>游标与消费位置</h4><div class="card" style="padding:var(--space-3)">' +
       '<div class="kv"><span class="k">last_frame_at</span><span class="v">' + fmtAbs(d.lastFrameAt) + '</span></div>' +
       '<div class="kv"><span class="k">last_event_at</span><span class="v">' + fmtAbs(d.lastEventAt) + '</span></div>' +
@@ -1690,13 +2422,24 @@ async function openDrawer(id) {
     '</div></div>' +
     '<div><h4>四级健康时间线（NS → 上行 → TB → 入库）</h4><div class="card" style="padding:var(--space-3)"><div class="timeline">' + timeline + '</div></div></div>' +
     '<div><h4>最近帧摘要（' + frames.length + ' / 最多 10）</h4>' + frameRows + '</div>';
+  csPaintRecords();
+  /* an in-flight command on this device restarts the 15s tracking (design §4:
+     only devices with commands in flight are polled), so the card follows it */
+  const flying = csDrawerCmds.find(c => csInFlight(c.status));
+  if (flying) startCmdWatch(d.id, d.project, flying);
   const dr = $('#drawerBody').querySelector('[data-drawer-retry]');
   if (dr) dr.addEventListener('click', () => {
     const row = (devPageData ? devPageData.content : []).find(x => x.id === +dr.dataset.drawerRetry);
     startReregister(row || { id: +dr.dataset.drawerRetry, devEui: d.devEui, project: d.project, deviceType: d.deviceType });
   });
 }
-function closeDrawer() { $('#drawer').classList.remove('open'); $('#drawerMask').classList.remove('open'); }
+function closeDrawer() {
+  const wasOpen = $('#drawer').classList.contains('open');
+  $('#drawer').classList.remove('open');
+  $('#drawerMask').classList.remove('open');
+  /* design §4: closing the drawer is one of the three stop conditions of the in-flight tracking */
+  if (wasOpen) stopCmdWatch();
+}
 $('#drawerClose').addEventListener('click', closeDrawer);
 $('#drawerMask').addEventListener('click', closeDrawer);
 </script>
@@ -1803,6 +2546,7 @@ function cmdDetailBody(d) {
     '<h4>标识与追踪</h4>' +
     kv('tbRpcId（TB persistent RPC）', d.tbRpcId) +
     kv('correlationId（下行帧 seq 审计号）', d.correlationId) +
+    kv('operator（签发人，创建时的 X-Operator）', operatorLabel(d.operator)) +
     kv('failureReason', d.failureReason) +
     kv('supersededBy（被作废，指向新命令号）', d.supersededBy) +
     kv('expectedIntervalAtCreation（创建时设备期望间隔快照）',
@@ -1837,6 +2581,7 @@ async function hydrateCmdDetail(id) {
 function renderCmdRows() {
   const items = (cmdPageData && cmdPageData.items) || [];
   const total = cmdPageData ? cmdPageData.total : 0;
+  csConsumeLocate(items); // ledger "下发命令" toast / drawer "查看全部" land here and pin the row open
   $('#cmdTbody').innerHTML = items.map(c => {
     const expanded = cmdExpanded.has(c.commandId);
     return '<tr class="cmd-row" data-id="' + c.commandId + '">' +
@@ -1848,10 +2593,11 @@ function renderCmdRows() {
       '<td class="dim mono" title="投递 ' + fmtAbs(c.sentAt) + ' / 确认 ' + fmtAbs(c.ackedAt) + '">' +
         (c.sentAt ? fmtAbs(c.sentAt) : '—') + ' / ' + (c.ackedAt ? fmtAbs(c.ackedAt) : '—') + '</td>' +
       '<td class="mono dim">' + esc(c.correlationId || '—') + '</td>' +
+      '<td class="mono cmd-op" title="' + esc(operatorLabel(c.operator)) + '">' + esc(operatorLabel(c.operator) || '—') + '</td>' +
       '<td>' + cmdActionHtml(c) + '</td>' +
       '</tr>' +
       (expanded
-        ? '<tr class="cmd-detail-row"><td colspan="8" data-detail-for="' + c.commandId + '"><div class="dim">加载中…</div></td></tr>'
+        ? '<tr class="cmd-detail-row"><td colspan="9" data-detail-for="' + c.commandId + '"><div class="dim">加载中…</div></td></tr>'
         : '');
   }).join('');
   $('#cmdCount').textContent = '本页 ' + items.length + ' 条 / 全部 ' + total + ' 条';
@@ -1862,6 +2608,7 @@ function renderCmdRows() {
   $('#cmdPageNext').disabled = cmdOffset + CMD_PAGE_SIZE >= total;
   $('#cmdEmpty').hidden = items.length > 0;
   cmdExpanded.forEach(hydrateCmdDetail);
+  csScrollToLocated();
 }
 
 function renderCmdFailBanner(fail) {
@@ -1875,6 +2622,7 @@ function renderCmdFailBanner(fail) {
 
 let cmdReqSeq = 0;
 let cmdInFlight = false;
+let cmdDirty = false;   // a filter change landed while a refresh was in flight — re-run when it settles
 async function refreshCommands(manual) {
   if (cmdInFlight) return; /* D2: drop overlapping polls instead of racing them */
   const seq = ++cmdReqSeq;
@@ -1918,7 +2666,13 @@ async function refreshCommands(manual) {
     showState('commands', e.message);
     if (manual) toast('命令列表加载失败：' + e.message, true);
   } finally {
-    if (seq === cmdReqSeq) cmdInFlight = false;
+    if (seq === cmdReqSeq) {
+      cmdInFlight = false;
+      /* gotoCommandsFor() (ledger "已下发" toast / drawer "查看全部") may have
+         changed the filters while this request was flying and had its own
+         refresh dropped by the in-flight guard — apply it now */
+      if (cmdDirty) { cmdDirty = false; refreshCommands(); }
+    }
   }
 }
 
@@ -2140,19 +2894,26 @@ function openModal(html, onConfirm, opts) {
   $('#modalTitle').textContent = opts.title || '⚠ 删除 TB 空副本（不可恢复）';
   $('#modalDesc').innerHTML = opts.desc || '即将从 ThingsBoard 删除以下空副本设备。服务端将二次校验<b>遥测条数 = 0</b>，操作写入审计日志：';
   $('#modalConfirm').textContent = opts.confirmText || '确认删除';
+  /* reset per open: a previous session may have left the button disabled mid-submit */
+  $('#modalConfirm').disabled = !!opts.confirmDisabled;
+  /* the shared confirm button is a delete button by default; opts.danger === false makes it the primary action */
+  $('#modalConfirm').className = 'btn' + (opts.danger === false ? '' : ' danger');
   $('#modalTarget').innerHTML = html;
+  /* opts.composer: wide plain-styled mode for the ledger "下发命令" form (see CSS #modalMask.composer) */
+  $('#modalMask').classList.toggle('composer', !!opts.composer);
   $('#modalMask').hidden = false;
   modalContext = onConfirm;
 }
 function closeModal() { $('#modalMask').hidden = true; modalContext = null; }
-$('#modalCancel').addEventListener('click', closeModal);
-$('#modalMask').addEventListener('click', e => { if (e.target === $('#modalMask')) closeModal(); });
+/* the three ways out of the confirm modal all route the open composer through its own cleanup */
+$('#modalCancel').addEventListener('click', () => { if (csComposer) csCloseComposer(); else closeModal(); });
+$('#modalMask').addEventListener('click', e => { if (e.target === $('#modalMask')) { if (csComposer) csCloseComposer(); else closeModal(); } });
 $('#modalConfirm').addEventListener('click', () => {
   const fn = modalContext;
   if (fn && fn() === false) return; // handler may veto closing (e.g. required field empty)
   closeModal();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeModal(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); if (csComposer) csCloseComposer(); else closeModal(); } });
 function ensureOperator() {
   return new Promise(resolve => {
     if (OPERATOR) { resolve(OPERATOR); return; }
