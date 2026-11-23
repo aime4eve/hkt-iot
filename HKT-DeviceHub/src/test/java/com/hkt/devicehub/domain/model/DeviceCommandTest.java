@@ -27,6 +27,7 @@ class DeviceCommandTest {
         assertNull(command.getCreatedAt());
         assertNull(command.getUpdatedAt());
         assertNull(command.getTbRpcId(), "tb_rpc_id is NULL until enqueue (zombie-sweep predicate)");
+        assertNull(command.getOperator(), "V10 operator is NULL until it is set at creation (write-once column)");
     }
 
     @Test
@@ -42,6 +43,7 @@ class DeviceCommandTest {
         command.setStatus(DeviceCommandStatus.SENT);
         command.setTbRpcId(rpcId);
         command.setCorrelationId("0007");
+        command.setOperator("ops-0007");
         command.setScheduledAt(null); // NULL = immediate (reserved column)
         command.setExpectedIntervalAtCreation(3600L);
         command.setSentAt(now);
@@ -58,6 +60,7 @@ class DeviceCommandTest {
         assertEquals(DeviceCommandStatus.SENT, command.getStatus());
         assertEquals(rpcId, command.getTbRpcId());
         assertEquals("0007", command.getCorrelationId());
+        assertEquals("ops-0007", command.getOperator());
         assertNull(command.getScheduledAt());
         assertEquals(3600L, command.getExpectedIntervalAtCreation());
         assertEquals(now, command.getSentAt());

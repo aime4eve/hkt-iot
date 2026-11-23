@@ -11,6 +11,10 @@ import java.time.Instant;
  * <p>{@code payload} is the canonicalized, validated JSON (unknown fields
  * stripped, fixed field names per contract §4.1), echoed as a JSON object —
  * never the raw input and never a hex frame.</p>
+ *
+ * <p>{@code operator} is the V10 issuer trace: the sanitized
+ * {@code X-Operator} header captured at creation, {@code null} when the
+ * caller sent none (contract §1.1).</p>
  */
 public record CommandDetailResponse(
         long commandId,
@@ -20,6 +24,7 @@ public record CommandDetailResponse(
         JsonNode payload,
         String tbRpcId,
         String correlationId,
+        String operator,
         String failureReason,
         Long supersededBy,
         long expectedIntervalAtCreation,

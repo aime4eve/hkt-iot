@@ -75,6 +75,16 @@ public class DeviceCommand {
     @Column(name = "correlation_id")
     private String correlationId;
 
+    /**
+     * Issuer trace (V10): the sanitized {@code X-Operator} request header at
+     * creation, NULL when the caller sent none. Write-once —
+     * {@code updatable = false} keeps the column out of every UPDATE, so no
+     * later whole-entity save (Reaper sync, AckMatcher, cancel) can rewrite
+     * who issued the command.
+     */
+    @Column(name = "operator", length = 64, updatable = false)
+    private String operator;
+
     /** NULL = immediate execution (reserved for later phases). */
     @Column(name = "scheduled_at")
     private Instant scheduledAt;

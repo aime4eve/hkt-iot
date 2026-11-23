@@ -138,7 +138,7 @@ class CommandServiceTest {
     @Test
     void missingProjectHeaderIsRejectedWith400BeforeAnythingElse() {
         CommandException e = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, " ", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, " ", "setReportConfig", reportConfigPayload(), true, null, null));
 
         assertEquals(Code.MISSING_PROJECT_HEADER, e.getCode());
         assertEquals(400, e.getHttpStatus());
@@ -151,16 +151,16 @@ class CommandServiceTest {
         when(deviceRepository.findById(DEVICE_ID)).thenReturn(java.util.Optional.empty());
 
         CommandException missing = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         RegisteredDevice foreign = device();
         foreign.setProject(DeviceProject.PARKING);
         givenDevice(foreign);
         CommandException mismatched = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         CommandException unknownProject = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "FARM", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "FARM", "setReportConfig", reportConfigPayload(), true, null, null));
 
         assertEquals(Code.DEVICE_NOT_FOUND, missing.getCode());
         assertEquals(Code.DEVICE_NOT_FOUND, mismatched.getCode());
@@ -179,19 +179,19 @@ class CommandServiceTest {
         noDownlink.setCapabilities("{\"downlink\":false,\"commands\":[\"setReportConfig\"]}");
         givenDevice(noDownlink);
         CommandException notCapable = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         RegisteredDevice brokenCaps = device();
         brokenCaps.setCapabilities("not-json");
         givenDevice(brokenCaps);
         CommandException unparseable = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         RegisteredDevice missingCaps = device();
         missingCaps.setCapabilities("{}");
         givenDevice(missingCaps);
         CommandException emptyCaps = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         assertEquals(Code.DEVICE_NOT_DOWNLINK_CAPABLE, notCapable.getCode());
         assertEquals(Code.DEVICE_NOT_DOWNLINK_CAPABLE, unparseable.getCode());
@@ -207,7 +207,7 @@ class CommandServiceTest {
         givenDevice(unbound);
 
         CommandException e = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         assertEquals(Code.DEVICE_NOT_DOWNLINK_CAPABLE, e.getCode());
         verify(queuePort, never()).submit(any());
@@ -219,14 +219,14 @@ class CommandServiceTest {
         narrow.setCapabilities("{\"downlink\":true,\"commands\":[\"setTimeSync\"]}");
         givenDevice(narrow);
         CommandException whitelisted = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         givenDevice(device());
         CommandException unknown = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "reboot", null, true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "reboot", null, true, null, null));
 
         CommandException blank = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", " ", null, true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", " ", null, true, null, null));
 
         assertEquals(Code.COMMAND_NOT_SUPPORTED, whitelisted.getCode());
         assertEquals(Code.COMMAND_NOT_SUPPORTED, unknown.getCode());
@@ -241,24 +241,24 @@ class CommandServiceTest {
 
         // unmappable payload shape (malformed bodies are a REST-layer concern)
         CommandException malformed = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", mapper.readTree("[]"), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", mapper.readTree("[]"), true, null, null));
         // schema violation: idle below the 10-minute platform floor
         CommandException schema = assertThrows(CommandException.class, () ->
                 service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig",
-                        mapper.readTree("{\"runMode\":0,\"idleReportIntervalMinutes\":5}"), true, null));
+                        mapper.readTree("{\"runMode\":0,\"idleReportIntervalMinutes\":5}"), true, null, null));
         // platform supplement: runMode=0 must not carry slots
         CommandException slotsOnIdle = assertThrows(CommandException.class, () ->
                 service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig",
                         mapper.readTree("{\"runMode\":0,\"idleReportIntervalMinutes\":30,"
                                 + "\"slots\":[{\"start\":\"06:00\",\"end\":\"20:00\",\"intervalMinutes\":30}]}"),
-                        true, null));
+                        true, null, null));
         // missing payload for setReportConfig
         CommandException absent = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", null, true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", null, true, null, null));
         // setTimeSync must be an empty object
         CommandException syncNonEmpty = assertThrows(CommandException.class, () ->
                 service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync",
-                        mapper.readTree("{\"epochMs\":123}"), true, null));
+                        mapper.readTree("{\"epochMs\":123}"), true, null, null));
 
         for (CommandException e : List.of(malformed, schema, slotsOnIdle, absent, syncNonEmpty)) {
             assertEquals(Code.PAYLOAD_INVALID, e.getCode(), e.getMessage());
@@ -272,9 +272,9 @@ class CommandServiceTest {
         givenDevice(device());
 
         CommandException zero = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 0));
+                service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 0, null));
         CommandException overCap = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 604801));
+                service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 604801, null));
 
         assertEquals(Code.PAYLOAD_INVALID, zero.getCode());
         assertEquals(Code.PAYLOAD_INVALID, overCap.getCode());
@@ -288,7 +288,7 @@ class CommandServiceTest {
         givenDevice(device());
 
         DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig",
-                reportConfigPayload(), true, null);
+                reportConfigPayload(), true, null, null);
 
         ArgumentCaptor<DeviceCommand> saved = ArgumentCaptor.forClass(DeviceCommand.class);
         verify(commandRepository, org.mockito.Mockito.times(2)).save(saved.capture());
@@ -336,7 +336,7 @@ class CommandServiceTest {
     void setTimeSyncPersistsEmptyPayloadAndPassesExplicitTtlAsAbsoluteExpiration() throws Exception {
         givenDevice(device());
 
-        DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 3600);
+        DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 3600, null);
 
         ArgumentCaptor<DeviceCommand> saved = ArgumentCaptor.forClass(DeviceCommand.class);
         verify(commandRepository, org.mockito.Mockito.times(2)).save(saved.capture());
@@ -356,8 +356,8 @@ class CommandServiceTest {
     void auditSeqAdvancesAcrossCreatesAndStaysWithinOneByte() throws Exception {
         givenDevice(device());
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null);
-        service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null, null);
 
         ArgumentCaptor<DeviceCommand> saved = ArgumentCaptor.forClass(DeviceCommand.class);
         verify(commandRepository, org.mockito.Mockito.times(4)).save(saved.capture());
@@ -377,7 +377,7 @@ class CommandServiceTest {
                 .thenReturn(List.of(old));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.DELETED);
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         verify(queuePort).cancel(RPC_ID);
         verify(queuePort).submit(any(Submission.class));
@@ -393,7 +393,7 @@ class CommandServiceTest {
                 .thenReturn(List.of(old));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.NOT_FOUND);
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         assertEquals(DeviceCommandStatus.SUPERSEDED, old.getStatus());
         verify(queuePort).submit(any(Submission.class));
@@ -406,7 +406,7 @@ class CommandServiceTest {
         when(commandRepository.findByDeviceIdAndCommandAndStatusIn(anyLong(), any(), any()))
                 .thenReturn(List.of(old));
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         // A SENT row's frame is already out — TB DELETE is record-only and
         // cannot un-send the delivery, so supersede marks locally (plan Task 4:
@@ -426,7 +426,7 @@ class CommandServiceTest {
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.ALREADY_DELIVERED);
 
         // Must not throw: a delivered old command never blocks the fresh one.
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         // The old row keeps its state (Reaper reconciles it from queue truth).
         assertEquals(DeviceCommandStatus.PENDING, old.getStatus());
@@ -442,7 +442,7 @@ class CommandServiceTest {
                 .thenReturn(List.of(old));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.FAILED);
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         assertEquals(DeviceCommandStatus.PENDING, old.getStatus());
         verify(queuePort).submit(any(Submission.class));
@@ -455,7 +455,7 @@ class CommandServiceTest {
         when(commandRepository.findByDeviceIdAndCommandAndStatusIn(anyLong(), any(), any()))
                 .thenReturn(List.of(zombie));
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         verify(queuePort, never()).cancel(any());
         assertEquals(DeviceCommandStatus.SUPERSEDED, zombie.getStatus());
@@ -466,7 +466,7 @@ class CommandServiceTest {
     void supersedeDisabledSkipsCancelAndLookup() {
         givenDevice(device());
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), false, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), false, null, null);
 
         verify(commandRepository, never()).findByDeviceIdAndCommandAndStatusIn(anyLong(), any(), any());
         verify(queuePort, never()).cancel(any());
@@ -482,7 +482,7 @@ class CommandServiceTest {
                 .thenThrow(new IllegalStateException("connect timed out"));
 
         CommandException e = assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         assertEquals(Code.COMMAND_QUEUE_UNAVAILABLE, e.getCode());
         assertEquals(503, e.getHttpStatus());
@@ -510,7 +510,7 @@ class CommandServiceTest {
                 .thenThrow(new IllegalStateException("connect timed out"));
 
         assertThrows(CommandException.class, () ->
-                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null));
+                service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null));
 
         ArgumentCaptor<DeviceCommand> alarmed = ArgumentCaptor.forClass(DeviceCommand.class);
         verify(alarmEventPublisher).onCommandTerminal(alarmed.capture());
@@ -524,7 +524,7 @@ class CommandServiceTest {
     void successfulCreateDoesNotPublishAlarm() {
         givenDevice(device());
 
-        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null);
+        service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", reportConfigPayload(), true, null, null);
 
         verify(alarmEventPublisher, never()).onCommandTerminal(any(DeviceCommand.class));
     }
@@ -541,7 +541,7 @@ class CommandServiceTest {
             when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
 
             CommandException e = assertThrows(CommandException.class, () ->
-                    service.cancel(1L, "LIVESTOCK"), terminal.name());
+                    service.cancel(1L, "LIVESTOCK", null), terminal.name());
 
             assertEquals(Code.COMMAND_TERMINAL, e.getCode(), terminal.name());
             assertEquals(409, e.getHttpStatus());
@@ -556,7 +556,7 @@ class CommandServiceTest {
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.DELETED);
 
-        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK");
+        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK", null);
 
         assertEquals(DeviceCommandStatus.CANCELLED, cancelled.getStatus());
     }
@@ -568,7 +568,7 @@ class CommandServiceTest {
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.NOT_FOUND);
 
-        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK");
+        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK", null);
 
         // Spec §5.1: the target is no longer in the queue — cancel semantics
         // are fulfilled; NOT_FOUND and DELETED land on the same CANCELLED.
@@ -584,7 +584,7 @@ class CommandServiceTest {
         // spec §4 frozen contract: SENT = TB DELIVERED — the frame is already
         // out, the verdict is local and deterministic. No TB DELETE, no state
         // write (the Reaper drives the row to its natural terminal).
-        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK"));
+        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK", null));
 
         assertEquals(Code.COMMAND_ALREADY_DELIVERED, e.getCode());
         assertEquals(409, e.getHttpStatus());
@@ -600,7 +600,7 @@ class CommandServiceTest {
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.ALREADY_DELIVERED);
 
-        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK"));
+        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK", null));
 
         assertEquals(Code.COMMAND_ALREADY_DELIVERED, e.getCode());
         assertEquals(409, e.getHttpStatus());
@@ -615,7 +615,7 @@ class CommandServiceTest {
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
         when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.FAILED);
 
-        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK"));
+        CommandException e = assertThrows(CommandException.class, () -> service.cancel(1L, "LIVESTOCK", null));
 
         assertEquals(Code.COMMAND_QUEUE_UNAVAILABLE, e.getCode());
         assertEquals(503, e.getHttpStatus());
@@ -630,7 +630,7 @@ class CommandServiceTest {
         DeviceCommand row = inFlightRow(DeviceCommandStatus.PENDING, null);
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
 
-        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK");
+        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK", null);
 
         verify(queuePort, never()).cancel(any());
         assertEquals(DeviceCommandStatus.CANCELLED, cancelled.getStatus());
@@ -640,14 +640,14 @@ class CommandServiceTest {
     void cancelGuardFailuresAnswerTheUniform404() {
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.empty());
         CommandException missing = assertThrows(CommandException.class,
-                () -> service.cancel(1L, "LIVESTOCK"));
+                () -> service.cancel(1L, "LIVESTOCK", null));
 
         DeviceCommand row = inFlightRow(DeviceCommandStatus.PENDING, RPC_ID);
         row.setDeviceId(99L);
         when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
         when(deviceRepository.findById(99L)).thenReturn(java.util.Optional.empty());
         CommandException orphan = assertThrows(CommandException.class,
-                () -> service.cancel(1L, "LIVESTOCK"));
+                () -> service.cancel(1L, "LIVESTOCK", null));
 
         assertEquals(Code.DEVICE_NOT_FOUND, missing.getCode());
         assertEquals(Code.DEVICE_NOT_FOUND, orphan.getCode());
@@ -842,5 +842,105 @@ class CommandServiceTest {
         // Newest first, always — on the native path the ordering lives in the
         // SQL itself (the pageable is deliberately unsorted, see D3).
         assertEquals(org.springframework.data.domain.Sort.unsorted(), defaulted.getSort());
+    }
+
+    // ------------------------------------------------------ operator trace (V10)
+
+    @Test
+    void createWithoutOperatorHeaderPersistsNullOperator() {
+        givenDevice(device());
+
+        DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null, null);
+
+        assertNull(created.getOperator());
+        // blank / control-only values collapse to NULL too — no empty-string audit rows
+        assertNull(CommandService.normalizeOperator("   "));
+        assertNull(CommandService.normalizeOperator("\t\r\n"));
+        assertNull(CommandService.normalizeOperator(null));
+    }
+
+    @Test
+    void createTrimsAndStripsControlCharactersFromOperator() {
+        givenDevice(device());
+
+        DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null,
+                "  ops-\t-7f\u007f\u0000 \n");
+
+        assertEquals("ops--7f", created.getOperator());
+    }
+
+    @Test
+    void createTruncatesOverlongOperatorToTheColumnWidth() {
+        givenDevice(device());
+
+        DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null,
+                "x".repeat(100));
+
+        assertEquals(64, created.getOperator().length());
+        assertEquals("x".repeat(64), created.getOperator());
+        assertEquals(CommandService.OPERATOR_MAX, created.getOperator().length());
+    }
+
+    @Test
+    void operatorTruncationNeverSplitsASurrogatePair() {
+        // 33 supplementary code points = 66 UTF-16 chars: the 64-code-point
+        // bound is not reached, so nothing is cut — a char-based cut would
+        // have split the 33rd pair and left an unencodable lone surrogate.
+        String cjk = "\uD840\uDC00".repeat(33);
+        assertEquals(cjk, CommandService.normalizeOperator(cjk));
+        // 70 code points -> cut to exactly 64 whole code points
+        String cut = CommandService.normalizeOperator("\uD840\uDC00".repeat(70));
+        assertEquals(64, cut.codePointCount(0, cut.length()));
+        assertEquals("\uD840\uDC00".repeat(64), cut);
+    }
+
+    @Test
+    void createPersistsTheOperatorOnTheDurableRowBeforeEnqueue() {
+        givenDevice(device());
+
+        DeviceCommand created = service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, 3600, "ops-7");
+
+        // The operator rides the FIRST save — the durable PENDING insert that
+        // precedes the queue call — not a later patch.
+        ArgumentCaptor<DeviceCommand> saved = ArgumentCaptor.forClass(DeviceCommand.class);
+        verify(commandRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertEquals("ops-7", saved.getAllValues().get(0).getOperator());
+        assertEquals("ops-7", created.getOperator());
+        assertEquals(RPC_ID, created.getTbRpcId());
+        // The format is not validated: a percent-encoded console value is stored verbatim.
+        assertEquals("%E5%BC%A0%E4%B8%89", CommandService.normalizeOperator("%E5%BC%A0%E4%B8%89"));
+    }
+
+    @Test
+    void enqueueFailureKeepsTheOperatorOnTheFailedRow() {
+        givenDevice(device());
+        when(queuePort.submit(any(Submission.class)))
+                .thenThrow(new IllegalStateException("connection refused"));
+
+        CommandException e = assertThrows(CommandException.class, () ->
+                service.create(DEVICE_ID, "LIVESTOCK", "setTimeSync", null, true, null, "ops-9"));
+
+        assertEquals(Code.COMMAND_QUEUE_UNAVAILABLE, e.getCode());
+        ArgumentCaptor<DeviceCommand> saved = ArgumentCaptor.forClass(DeviceCommand.class);
+        verify(commandRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        DeviceCommand failed = saved.getAllValues().get(1);
+        assertEquals(DeviceCommandStatus.FAILED, failed.getStatus());
+        assertEquals("ops-9", failed.getOperator());
+    }
+
+    @Test
+    void cancelDoesNotRecordTheCancelOperator() {
+        givenDevice(device());
+        DeviceCommand row = inFlightRow(DeviceCommandStatus.PENDING, RPC_ID);
+        row.setOperator("issuer");
+        when(commandRepository.findById(1L)).thenReturn(java.util.Optional.of(row));
+        when(queuePort.cancel(RPC_ID)).thenReturn(CancelResult.DELETED);
+
+        DeviceCommand cancelled = service.cancel(1L, "LIVESTOCK", "someone-else");
+
+        assertEquals(DeviceCommandStatus.CANCELLED, cancelled.getStatus());
+        // V10: the cancel operator is not recorded this phase — the row keeps
+        // its issuing operator.
+        assertEquals("issuer", cancelled.getOperator());
     }
 }

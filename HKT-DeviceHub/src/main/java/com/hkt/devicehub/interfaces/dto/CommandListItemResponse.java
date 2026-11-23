@@ -8,6 +8,10 @@ import java.time.Instant;
  * camelCase mapping of the {@code device_commands} columns (contract §8
  * "实体字段驼峰映射"); the payload echo lives on the detail projection only
  * ({@link CommandDetailResponse}).
+ *
+ * <p>{@code operator} is the V10 issuer trace: the sanitized
+ * {@code X-Operator} header captured at creation, {@code null} when the
+ * caller sent none.</p>
  */
 public record CommandListItemResponse(
         long commandId,
@@ -16,6 +20,7 @@ public record CommandListItemResponse(
         String status,
         String tbRpcId,
         String correlationId,
+        String operator,
         String failureReason,
         Long supersededBy,
         long expectedIntervalAtCreation,

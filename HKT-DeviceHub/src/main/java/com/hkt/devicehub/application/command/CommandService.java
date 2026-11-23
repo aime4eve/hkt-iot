@@ -77,6 +77,9 @@ public class CommandService {
     /** device_commands.failure_reason column width (V7, spec §5.2). */
     private static final int FAILURE_REASON_MAX = 256;
 
+    /** device_commands.operator column width (V10). */
+    static final int OPERATOR_MAX = 64;
+
     /**
      * TB RPC method name for OC-connector downlinks. M0 (2026-11-23, rule
      * chain v31) proved the shared rule-chain encoder only recognizes its own
@@ -151,10 +154,14 @@ public class CommandService {
      *                     payload, not the raw input
      * @param supersede    true (default) cancels in-flight same-command rows
      * @param ttlSeconds   queue TTL in seconds; null = 86400, range 1..604800
+     * @param operator     raw {@code X-Operator} request header, may be null;
+     *                     normalized by {@link #normalizeOperator} before it
+     *                     lands on the row (V10 issuer trace, write-once)
      * @return the persisted entity (PENDING with {@code tbRpcId} set on success)
      */
     public DeviceCommand create(Long deviceId, String projectHeader, String command,
-                                JsonNode payload, boolean supersede, Integer ttlSeconds) {
+                                JsonNode payload, boolean supersede, Integer ttlSeconds,
+                                String operator) {
         DeviceProject project = requireProject(projectHeader);
         RegisteredDevice device = deviceRepository.findById(deviceId)
                 .filter(d -> d.getProject() == project)
@@ -216,6 +223,9 @@ public class CommandService {
         // would drift, spec §5.1/§5.2).
         row.setExpectedIntervalAtCreation((long) device.getExpectedReportIntervalSeconds());
         row.setCorrelationId(String.valueOf(seq));
+        // V10 issuer trace: set on the durable row BEFORE the queue call, so
+        // a FAILED-by-enqueue row still says who issued it.
+        row.setOperator(normalizeOperator(operator));
         // Single short transaction: durable BEFORE any queue call below (see
         // class javadoc for the crash window / Reaper zombie sweep).
         DeviceCommand saved = commandRepository.save(row);
@@ -278,14 +288,22 @@ public class CommandService {
      * the state machine must not be written on an unknown outcome. A PENDING
      * row without {@code tbRpcId} (crash window between insert and submit)
      * has nothing queue-side to delete and cancels locally.</p>
+     *
+     * @param operator raw {@code X-Operator} header of the cancel request.
+     *                Read for the audit log only — the cancel operator is not
+     *                recorded this phase (V10 column comment); the row's
+     *                {@code operator} stays the issuing operator.
      */
-    public DeviceCommand cancel(Long commandId, String projectHeader) {
+    public DeviceCommand cancel(Long commandId, String projectHeader, String operator) {
         DeviceProject project = requireProject(projectHeader);
         DeviceCommand command = commandRepository.findById(commandId)
                 .orElseThrow(() -> new CommandException(CommandException.Code.DEVICE_NOT_FOUND, NOT_FOUND_MESSAGE));
         deviceRepository.findById(command.getDeviceId())
                 .filter(d -> d.getProject() == project)
                 .orElseThrow(() -> new CommandException(CommandException.Code.DEVICE_NOT_FOUND, NOT_FOUND_MESSAGE));
+        // Sanitized before it reaches a log line: a raw header value could
+        // otherwise forge log lines with CR/LF.
+        final String cancelOperator = normalizeOperator(operator);
 
         if (command.getStatus() != PENDING && command.getStatus() != SENT) {
             throw new CommandException(CommandException.Code.COMMAND_TERMINAL,
@@ -306,6 +324,7 @@ public class CommandService {
             command.setStatus(DeviceCommandStatus.CANCELLED);
             DeviceCommand saved = commandRepository.save(command);
             metrics.transition(DeviceCommandStatus.CANCELLED);
+            logCancelled(saved, cancelOperator);
             return saved;
         }
         CancelResult result = downlinkQueuePort.cancel(command.getTbRpcId());
@@ -314,6 +333,7 @@ public class CommandService {
                 command.setStatus(DeviceCommandStatus.CANCELLED);
                 DeviceCommand saved = commandRepository.save(command);
                 metrics.transition(DeviceCommandStatus.CANCELLED);
+                logCancelled(saved, cancelOperator);
                 yield saved;
             }
             case ALREADY_DELIVERED -> throw new CommandException(
@@ -521,6 +541,40 @@ public class CommandService {
                             + DEFAULT_TTL_SECONDS + "): " + ttl);
         }
         return ttl;
+    }
+
+    /**
+     * Normalizes the optional {@code X-Operator} header into the
+     * {@code device_commands.operator} column (V10): absent/blank →
+     * {@code null}; otherwise trimmed, ISO control characters removed (they
+     * would otherwise land in an audit column and in log lines), and cut to
+     * the column width of 64 code points — never through a surrogate pair,
+     * because an unpaired surrogate is not encodable as UTF-8 and would fail
+     * the INSERT. The format is deliberately NOT validated: the value is an
+     * audit hint supplied by the caller (the console percent-encodes it, API
+     * clients may send it raw), not an identity.
+     */
+    static String normalizeOperator(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        StringBuilder clean = new StringBuilder(raw.length());
+        raw.codePoints()
+                .filter(cp -> !Character.isISOControl(cp))
+                .forEach(clean::appendCodePoint);
+        String value = clean.toString().strip();
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (value.codePointCount(0, value.length()) <= OPERATOR_MAX) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, OPERATOR_MAX));
+    }
+
+    private static void logCancelled(DeviceCommand saved, String cancelOperator) {
+        log.info("[Commands] command {} cancelled (requested by: {})",
+                saved.getId(), cancelOperator == null ? "unknown operator" : cancelOperator);
     }
 
     private static int normalizeLimit(Integer limit) {

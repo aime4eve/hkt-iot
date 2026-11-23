@@ -48,6 +48,10 @@ import java.util.UUID;
  * {@link CommandService} verbatim — the service owns the guard so that a
  * missing header, an unknown project value and a project mismatch all shape
  * into the same uniform 404/400 verdicts (contract §2, no existence leak).</p>
+ *
+ * <p>{@code X-Operator} (optional, contract §1.1) rides the two write
+ * endpoints: create persists it as the V10 issuer trace, cancel only logs it
+ * (the cancel operator is not recorded this phase).</p>
  */
 @RestController
 @Tag(name = "Commands", description = "Downlink device commands (TB persistent RPC queue)")
@@ -66,9 +70,14 @@ public class CommandController {
     public ResponseEntity<CreateCommandResponse> create(
             @PathVariable long deviceId,
             @RequestHeader(value = "X-Project", required = false) String projectHeader,
+            @RequestHeader(value = "X-Operator", required = false) String operator,
             @RequestBody CreateCommandRequest request) {
+        // X-Operator is handed over raw — the service owns the normalization
+        // (trim / strip control characters / cut to 64), so every caller of
+        // create() gets the same persisted shape.
         DeviceCommand saved = commandService.create(deviceId, projectHeader, request.command(),
-                request.payload(), request.supersede() == null || request.supersede(), request.ttlSeconds());
+                request.payload(), request.supersede() == null || request.supersede(),
+                request.ttlSeconds(), operator);
         return ResponseEntity.accepted().body(new CreateCommandResponse(
                 saved.getId(), saved.getStatus().name(), asString(saved.getTbRpcId())));
     }
@@ -135,8 +144,9 @@ public class CommandController {
     @Operation(summary = "Cancel one in-flight command (TB DELETE adjudication, SENT answered locally)")
     public CancelResponse cancel(
             @PathVariable long commandId,
-            @RequestHeader(value = "X-Project", required = false) String projectHeader) {
-        DeviceCommand cancelled = commandService.cancel(commandId, projectHeader);
+            @RequestHeader(value = "X-Project", required = false) String projectHeader,
+            @RequestHeader(value = "X-Operator", required = false) String operator) {
+        DeviceCommand cancelled = commandService.cancel(commandId, projectHeader, operator);
         return new CancelResponse(cancelled.getId(), cancelled.getStatus().name());
     }
 
@@ -144,7 +154,7 @@ public class CommandController {
     private CommandListItemResponse toListItem(DeviceCommand c) {
         return new CommandListItemResponse(
                 c.getId(), c.getDeviceId(), c.getCommand(), c.getStatus().name(),
-                asString(c.getTbRpcId()), c.getCorrelationId(), c.getFailureReason(),
+                asString(c.getTbRpcId()), c.getCorrelationId(), c.getOperator(), c.getFailureReason(),
                 c.getSupersededBy(), c.getExpectedIntervalAtCreation(),
                 c.getCreatedAt(), c.getUpdatedAt(), c.getSentAt(), c.getAckedAt());
     }
@@ -154,7 +164,7 @@ public class CommandController {
         return new CommandDetailResponse(
                 c.getId(), c.getDeviceId(), c.getCommand(), c.getStatus().name(),
                 readPayload(c.getPayload()), asString(c.getTbRpcId()), c.getCorrelationId(),
-                c.getFailureReason(), c.getSupersededBy(), c.getExpectedIntervalAtCreation(),
+                c.getOperator(), c.getFailureReason(), c.getSupersededBy(), c.getExpectedIntervalAtCreation(),
                 c.getCreatedAt(), c.getUpdatedAt(), c.getSentAt(), c.getAckedAt());
     }
 

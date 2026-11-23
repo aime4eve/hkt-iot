@@ -3,6 +3,7 @@
 > **定位**：工单②（livestock server `DeviceHubClient` 扩展与业务编排，issue #22）调用 DeviceHub 下行命令 REST 的**单一入口文档**——错误码、payload schema、取消/排队语义、状态机可见口径全部以本文为准。
 > 上游正本：`spec.md` §4（REST 契约）/ §5.1（状态机与取消竞态裁判）/ §5.4（职责边界）/ §7.2（提交与取消）；本文不与 spec 冲突，仅补齐消费侧需要的信息与两处增补规则（见 §4.1、§5.3，均标注）。
 > 基线：plan Task 4（2026-11-22）。DeviceHub 侧实现：`application/command/CommandService`。
+> **V10 增量（2026-11-23，控制台台账下发命令随行）**：新增可选请求头 `X-Operator`（§1.1）+ 列表/详情响应字段 `operator`（§8）。端点、payload schema、错误码表、202 响应体形状均不变——对②为纯增量，既有调用无需改动。
 > ⚠ 错误载体已定形（plan Task 5，2026-11-22）：`CommandException` 映射为四字段 `{status,error,message,code}`（§3）；**查询参数类 400**（`status=` 未知值 / `limit`、`offset` 非数字）走既有旧三字段载体 `{status,error,message}`，无 `code`（见 §8）。
 
 ---
@@ -28,6 +29,22 @@
 - `payload` 按命令传结构化字段（§4），**不传裸 hex**。
 - `supersede` 缺省视为 `true`。
 - `ttlSeconds` 缺省 86400（见 §5.3）。
+
+### 1.1 请求头：`X-Project` 与 `X-Operator`
+
+| 头 | 必填 | 语义 |
+|---|---|---|
+| `X-Project` | 是（缺失 400，§2） | 项目视野与越权守卫 |
+| `X-Operator` | **否** | **签发人留痕**（V10，2026-11-23）：`POST /api/v1/devices/{deviceId}/commands` 把它落到 `device_commands.operator`，列表/详情回显为 `operator`（§8）；`POST /api/v1/commands/{commandId}/cancel` 本期**只写应用日志、不落库**（取消者不记） |
+
+`X-Operator` 取值规则（DeviceHub 侧 `CommandService.normalizeOperator`，对两个写端点一致）：
+
+- 缺省或全空白 → `NULL`（不写空串审计行）；
+- `trim` → 去掉 ISO 控制字符 → 超过 64 个码点截断到 64（按码点截，不切断代理对）；
+- **不校验格式**：值是调用方自报的审计线索，不是身份凭证（REST 面无鉴权，spec §10.1）；
+- 编码约定：运维控制台沿用既有约定发 **percent-encoded** 值（如 `%E5%BC%A0%E4%B8%89`——裸中文会让浏览器 fetch 挂起），展示时自行解码；其他客户端可直接发原始 ASCII。**后端原样存储、不解码**，因此 64 上限按编码后的字符计（一个中文字 = 9 个字符，超过 7 个汉字会被截断）。
+
+本次增量**不新增错误码**（§3 八枚不变）：`X-Operator` 任何取值都不会导致请求被拒。
 
 ---
 
@@ -166,7 +183,8 @@ Class A 排队是常态：同设备可并发提交多条命令，按设备 FIFO 
 - 列表：`limit` 缺省 20；**`<1` 视为缺省 20**、`>100` 按 100 封顶处理（可预期收敛，不报错）；`offset` 为行偏移（不必是 limit 的倍数）；固定 `created_at` 倒序；`status` 可选多值过滤（逗号分隔，已落地）。
 - **`status=` 解析口径（Task 5 落地）**：逗号分隔多值（如 `status=PENDING,SENT`），精确匹配大小写敏感；未知枚举值 → `400`（`IllegalArgumentException` 走既有 handler）；`limit`/`offset` 非数字 → 同口径 `400`。**查询参数类错误载体无 `code`**（不经 `CommandException` 映射，维持旧三字段 `{status,error,message}`）。
 - 响应 `total` 为过滤后总数；分页遍历用 `offset += limit`。
-- 详情含 `payload` 回显（§4.1 规范化口径）与 `tbRpcId`、`correlationId`、`failureReason`、`supersededBy`、`expectedIntervalAtCreation`、各时间戳（实体字段驼峰映射，Task 5 定形）。
+- 详情含 `payload` 回显（§4.1 规范化口径）与 `tbRpcId`、`correlationId`、`operator`、`failureReason`、`supersededBy`、`expectedIntervalAtCreation`、各时间戳（实体字段驼峰映射，Task 5 定形）。
+- **`operator`**（V10，2026-11-23）：列表行与详情都带，字符串或 `null`（签发时未带 `X-Operator` 头，或历史行）。② 侧只作展示/审计用途，不要拿它做授权判断。
 
 ---
 
