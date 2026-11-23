@@ -1617,13 +1617,15 @@ function flashRow(id, ok) {
 }
 async function startReconcile(row) {
   if (!row) return;
-  const DIFF_LABELS = { TB_MISSING:'TB 侧缺失', LOCAL_NOT_ACTIVE:'本地未激活', TB_IDENTITY_CONFLICT:'同名设备冲突' };
+  // CONSISTENT is a backend sentinel inside differenceCodes meaning "no differences", not a real diff code
+  const DIFF_LABELS = { TB_MISSING:'TB 侧缺失', LOCAL_NOT_ACTIVE:'本地未激活', TB_IDENTITY_CONFLICT:'同名设备冲突', NS_MISSING:'NS 侧缺失', NS_CHECK_FAILED:'NS 核查失败', TB_ONLY:'TB 侧多出（本地无登记）' };
   try {
     const r = await api('/devices/reconcile?project=' + row.project);
     const hit = (r.rows || []).find(x => x.devEui === row.devEui);
+    const codes = ((hit && hit.differenceCodes) || []).filter(c => c !== 'CONSISTENT');
     if (!hit) toast('对账：' + row.devEui + ' 不在本项对账清单中');
-    else if (!hit.differenceCodes || !hit.differenceCodes.length) toast('对账一致：' + row.devEui + ' · NS/TB/本地无差异');
-    else toast('对账差异：' + row.devEui + ' · ' + hit.differenceCodes.map(c => DIFF_LABELS[c] || c).join('、'), true);
+    else if (!codes.length) toast('对账一致：' + row.devEui + ' · NS/TB/本地无差异');
+    else toast('对账差异：' + row.devEui + ' · ' + codes.map(c => DIFF_LABELS[c] || c).join('、'), true);
   } catch (e) { toast('对账失败：' + e.message, true); }
 }
 
