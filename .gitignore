@@ -13,3 +13,6 @@ HKT-DeviceHub/output/
 
 # AI editor state
 .zcode/
+node_modules/
+.DS_Store
+._*
