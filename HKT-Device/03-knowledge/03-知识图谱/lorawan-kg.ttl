@@ -1,0 +1,2849 @@
+@prefix kg: <http://kg.lorawan-rd.com/ns#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+<http://kg.lorawan-rd.com/ns#> a owl:Ontology ;
+    rdfs:label "LoRaWAN Product R&D Knowledge Graph" ;
+    dct:created "2026-08-06"^^xsd:date .
+
+kg:SourceDocument
+    a owl:Class ;
+    rdfs:label "源文档" ;
+    rdfs:comment "5份LoRaWAN产品研发计划源文档之一" .
+
+kg:MarketSegment
+    a owl:Class ;
+    rdfs:label "市场品类" ;
+    rdfs:comment "LoRaWAN终端产品的市场品类" .
+
+kg:MarketMetric
+    a owl:Class ;
+    rdfs:label "市场指标" ;
+    rdfs:comment "市场规模/增长率/设备部署量" .
+
+kg:Region
+    a owl:Class ;
+    rdfs:label "目标区域" ;
+    rdfs:comment "产品面向的地理区域及频段" .
+
+kg:ProductRecommendation
+    a owl:Class ;
+    rdfs:label "产品推荐" ;
+    rdfs:comment "文档给出的产品方向建议" .
+
+kg:TechProblem
+    a owl:Class ;
+    rdfs:label "技术痛点" ;
+    rdfs:comment "LoRaWAN终端共性技术问题" .
+
+kg:Technology
+    a owl:Class ;
+    rdfs:label "技术方案" ;
+    rdfs:comment "解决技术痛点的具体手段" .
+
+kg:ChipOrModule
+    a owl:Class ;
+    rdfs:label "芯片与模组" ;
+    rdfs:comment "LoRa射频芯片/SoC/通信模组" .
+
+kg:Standard
+    a owl:Class ;
+    rdfs:label "技术标准" ;
+    rdfs:comment "LoRaWAN/行业相关标准法规" .
+
+kg:Company
+    a owl:Class ;
+    rdfs:label "公司机构" ;
+    rdfs:comment "产业链相关公司/组织" .
+
+kg:DataSource
+    a owl:Class ;
+    rdfs:label "数据来源" ;
+    rdfs:comment "市场报告/学术文献/白皮书" .
+
+kg:ImplementationPlan
+    a owl:Class ;
+    rdfs:label "实施路线" ;
+    rdfs:comment "产品研发时间线与里程碑" .
+
+kg:CrossDocAnalysis
+    a owl:Class ;
+    rdfs:label "跨文档分析" ;
+    rdfs:comment "多文档对比分析发现" .
+
+kg:provenance
+    a owl:DatatypeProperty ;
+    rdfs:label "来源文档" ;
+    rdfs:comment "标注实体出现在哪些源文档中" .
+
+kg:priorityLevel
+    a owl:DatatypeProperty ;
+    rdfs:label "优先级" ;
+    rdfs:comment "产品推荐优先级" .
+
+kg:baseValue
+    a owl:DatatypeProperty ;
+    rdfs:label "基期数值" ;
+    rdfs:comment "市场指标基期年份数值" .
+
+kg:forecastValue
+    a owl:DatatypeProperty ;
+    rdfs:label "预测数值" ;
+    rdfs:comment "市场指标预测年份数值" .
+
+kg:baseYear
+    a owl:DatatypeProperty ;
+    rdfs:label "基期年份" ;
+    rdfs:comment "数据起始年份" .
+
+kg:forecastYear
+    a owl:DatatypeProperty ;
+    rdfs:label "预测年份" ;
+    rdfs:comment "数据截止年份" .
+
+kg:cagrValue
+    a owl:DatatypeProperty ;
+    rdfs:label "CAGR" ;
+    rdfs:comment "复合年增长率(数值)" .
+
+kg:metricType
+    a owl:DatatypeProperty ;
+    rdfs:label "指标类型" ;
+    rdfs:comment "marketSize/deviceCount/penetrationRate" .
+
+kg:metricScope
+    a owl:DatatypeProperty ;
+    rdfs:label "统计口径" ;
+    rdfs:comment "市场数据统计边界" .
+
+kg:metricRegion
+    a owl:DatatypeProperty ;
+    rdfs:label "地理范围" ;
+    rdfs:comment "指标覆盖的地理区域" .
+
+kg:metricUnit
+    a owl:DatatypeProperty ;
+    rdfs:label "数值单位" ;
+    rdfs:comment "亿美元/万台/百分比" .
+
+kg:relaySupport
+    a owl:DatatypeProperty ;
+    rdfs:label "Relay支持" ;
+    rdfs:comment "芯片Relay功能支持" .
+
+kg:chipGeneration
+    a owl:DatatypeProperty ;
+    rdfs:label "芯片代数" ;
+    rdfs:comment "Gen2/Gen3/Gen4" .
+
+kg:referenceCount
+    a owl:DatatypeProperty ;
+    rdfs:label "引用数量" ;
+    rdfs:comment "文档参考文献数量" .
+
+kg:fileType
+    a owl:DatatypeProperty ;
+    rdfs:label "文件类型" ;
+    rdfs:comment "markdown/html" .
+
+kg:firstPriority
+    a owl:DatatypeProperty ;
+    rdfs:label "第一优先方向" ;
+    rdfs:comment "文档第一优先产品方向" .
+
+kg:focusCompany
+    a owl:DatatypeProperty ;
+    rdfs:label "归属公司" ;
+    rdfs:comment "文档面向公司" .
+
+kg:metricScope
+    a owl:DatatypeProperty ;
+    rdfs:label "统计口径" ;
+    rdfs:comment "市场数据统计边界" .
+
+kg:maturityLevel
+    a owl:DatatypeProperty ;
+    rdfs:label "成熟度" ;
+    rdfs:comment "市场/技术成熟阶段" .
+
+kg:frequencyBand
+    a owl:DatatypeProperty ;
+    rdfs:label "频段" ;
+    rdfs:comment "区域无线电频段" .
+
+kg:companyType
+    a owl:DatatypeProperty ;
+    rdfs:label "公司类型" ;
+    rdfs:comment "产业链角色" .
+
+kg:sourceType
+    a owl:DatatypeProperty ;
+    rdfs:label "来源类型" ;
+    rdfs:comment "数据来源分类" .
+
+kg:keyFinding
+    a owl:DatatypeProperty ;
+    rdfs:label "核心发现" ;
+    rdfs:comment "数据来源关键结论" .
+
+kg:analysisType
+    a owl:DatatypeProperty ;
+    rdfs:label "分析类型" ;
+    rdfs:comment "矛盾/共识/互补/分歧" .
+
+kg:finding
+    a owl:DatatypeProperty ;
+    rdfs:label "发现" ;
+    rdfs:comment "跨文档分析发现" .
+
+kg:insight
+    a owl:DatatypeProperty ;
+    rdfs:label "洞察" ;
+    rdfs:comment "跨文档分析洞察" .
+
+kg:keyFeatures
+    a owl:DatatypeProperty ;
+    rdfs:label "核心特性" ;
+    rdfs:comment "芯片关键特性" .
+
+kg:networkOperators
+    a owl:DatatypeProperty ;
+    rdfs:label "网络运营商" ;
+    rdfs:comment "区域主要运营商" .
+
+kg:keyDrivers
+    a owl:DatatypeProperty ;
+    rdfs:label "驱动因素" ;
+    rdfs:comment "区域市场核心驱动力" .
+
+kg:issuingBody
+    a owl:DatatypeProperty ;
+    rdfs:label "发布机构" ;
+    rdfs:comment "标准发布方" .
+
+kg:filename
+    a owl:DatatypeProperty ;
+    rdfs:label "文件名" ;
+    rdfs:comment "源文档文件名" .
+
+kg:recommendsProduct
+    a owl:ObjectProperty ;
+    rdfs:label "推荐产品" ;
+    rdfs:comment "文档推荐产品方向" .
+
+kg:identifiesMarket
+    a owl:ObjectProperty ;
+    rdfs:label "识别市场" ;
+    rdfs:comment "文档识别市场品类" .
+
+kg:describesTech
+    a owl:ObjectProperty ;
+    rdfs:label "描述技术" ;
+    rdfs:comment "文档描述技术方案" .
+
+kg:citesSource
+    a owl:ObjectProperty ;
+    rdfs:label "引用来源" ;
+    rdfs:comment "文档引用数据来源" .
+
+kg:targetsRegion
+    a owl:ObjectProperty ;
+    rdfs:label "目标区域" ;
+    rdfs:comment "产品面向区域" .
+
+kg:targetsMarketSegment
+    a owl:ObjectProperty ;
+    rdfs:label "目标品类" ;
+    rdfs:comment "产品面向品类" .
+
+kg:solvesProblem
+    a owl:ObjectProperty ;
+    rdfs:label "解决问题" ;
+    rdfs:comment "技术解决痛点" .
+
+kg:supportedByChip
+    a owl:ObjectProperty ;
+    rdfs:label "支持芯片" ;
+    rdfs:comment "技术依赖芯片" .
+
+kg:definedByStandard
+    a owl:ObjectProperty ;
+    rdfs:label "基于标准" ;
+    rdfs:comment "技术基于标准" .
+
+kg:aboutMarket
+    a owl:ObjectProperty ;
+    rdfs:label "关于市场" ;
+    rdfs:comment "指标关于品类" .
+
+kg:appliesToRegion
+    a owl:ObjectProperty ;
+    rdfs:label "适用区域" ;
+    rdfs:comment "指标覆盖的地理区域" .
+
+kg:measuredBy
+    a owl:ObjectProperty ;
+    rdfs:label "数据来源" ;
+    rdfs:comment "指标来源" .
+
+kg:comparesDocs
+    a owl:ObjectProperty ;
+    rdfs:label "对比文档" ;
+    rdfs:comment "分析涉及文档" .
+
+kg:hasPlan
+    a owl:ObjectProperty ;
+    rdfs:label "含路线" ;
+    rdfs:comment "文档含实施路线" .
+
+kg:manufacturedBy
+    a owl:ObjectProperty ;
+    rdfs:label "制造方" ;
+    rdfs:comment "芯片制造公司" .
+
+kg:requiresTech
+    a owl:ObjectProperty ;
+    rdfs:label "依赖技术" ;
+    rdfs:comment "产品方向需要的技术方案" .
+
+kg:doc1
+    a kg:SourceDocument ;
+    rdfs:label "市场扫描与技术攻关" ;
+    kg:filename "2026-08-06-LoRaWAN产品研发计划-市场扫描与技术攻关.md" ;
+    kg:fileType "markdown" ;
+    kg:referenceCount "28"^^xsd:integer ;
+    dct:description "精炼结构化; 6大品类+3大区域+Relay/TS011" ;
+    kg:firstPriority "智能水表+漏损(P0)" ;
+    kg:focusCompany "通用" ;
+    kg:marketSizeValue "$52亿->$1633亿 41.1% CAGR(FMI)" ;
+    dct:created "2026-08-06"^^xsd:date .
+
+kg:doc2
+    a kg:SourceDocument ;
+    rdfs:label "研发计划汇报(简版)" ;
+    kg:filename "lorawan-product-rd-plan.md" ;
+    kg:fileType "markdown" ;
+    kg:referenceCount "10"^^xsd:integer ;
+    dct:description "简洁汇报; 含中国LoRaWAN竞争格局" ;
+    kg:firstPriority "智能表计(优先级最高)" ;
+    kg:focusCompany "HKT" ;
+    kg:marketSizeValue "$52亿->$1633亿 41.1% CAGR(FMI)" ;
+    dct:created "2026-08-06"^^xsd:date .
+
+kg:doc3
+    a kg:SourceDocument ;
+    rdfs:label "汇报材料(多源交叉验证)" ;
+    kg:filename "LoRaWAN产品研发计划汇报材料.md" ;
+    kg:fileType "markdown" ;
+    kg:referenceCount "71"^^xsd:integer ;
+    dct:description "技术最严谨; 多源数据交叉验证" ;
+    kg:firstPriority "IAQ环境传感器(第一优先)" ;
+    kg:focusCompany "HKT" ;
+    kg:marketSizeValue "多源: SNS 41.2%, Fortune 33.3%, Market.us 32.6%" ;
+    dct:created "2026-08-06"^^xsd:date .
+
+kg:doc4
+    a kg:SourceDocument ;
+    rdfs:label "汇报材料(最详尽)" ;
+    kg:filename "基于LoRaWAN技术的产品研发计划汇报材料.md" ;
+    kg:fileType "markdown" ;
+    kg:referenceCount "120"^^xsd:integer ;
+    dct:description "最详尽105KB; 部分AI生成; 4类数据优化方案" ;
+    kg:firstPriority "资产追踪(第一优先级)" ;
+    kg:focusCompany "通用" ;
+    kg:marketSizeValue "$28.5亿->$69.2亿 13.5% CAGR(PW Consulting终端细分)" ;
+    dct:created "2026-08-06"^^xsd:date .
+
+kg:doc5
+    a kg:SourceDocument ;
+    rdfs:label "HTML可视化报告" ;
+    kg:filename "lorawan-market-tech-report.html" ;
+    kg:fileType "html" ;
+    kg:referenceCount "10"^^xsd:integer ;
+    dct:description "可视化HTML; 引用华宽通PRD; 含通信状态机" ;
+    kg:firstPriority "IAQ传感器(综合4.6分)" ;
+    kg:focusCompany "华宽通" ;
+    kg:marketSizeValue "$58.6亿->$139.8亿 10.14% CAGR(弈赫咨询)" ;
+    dct:created "2026-08-06"^^xsd:date .
+
+kg:seg_smart_water
+    a kg:MarketSegment ;
+    rdfs:label "智能水表/漏损检测" ;
+    kg:maturityLevel "成熟/高速增长" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:seg_smart_gas
+    a kg:MarketSegment ;
+    rdfs:label "智能气表" ;
+    kg:maturityLevel "高速增长期" ;
+    kg:provenance "doc2,doc3,doc4" .
+
+kg:seg_asset_tracking
+    a kg:MarketSegment ;
+    rdfs:label "资产与人追踪" ;
+    kg:maturityLevel "高速增长期" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:seg_livestock
+    a kg:MarketSegment ;
+    rdfs:label "智慧畜牧" ;
+    kg:maturityLevel "早期增长" ;
+    kg:provenance "doc1" .
+
+kg:seg_smart_building
+    a kg:MarketSegment ;
+    rdfs:label "智慧建筑(温湿度/IAQ/烟雾)" ;
+    kg:maturityLevel "成长加速期" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:seg_smart_parking
+    a kg:MarketSegment ;
+    rdfs:label "智慧停车" ;
+    kg:maturityLevel "成熟期" ;
+    kg:provenance "doc1,doc2,doc5" .
+
+kg:seg_precision_agri
+    a kg:MarketSegment ;
+    rdfs:label "精准农业(土壤/灌溉)" ;
+    kg:maturityLevel "快速增长" ;
+    kg:provenance "doc1,doc2,doc5" .
+
+kg:seg_cold_chain
+    a kg:MarketSegment ;
+    rdfs:label "冷链监测" ;
+    kg:maturityLevel "成长期" ;
+    kg:provenance "doc3,doc4,doc5" .
+
+kg:seg_env_monitoring
+    a kg:MarketSegment ;
+    rdfs:label "广域环境监测" ;
+    kg:maturityLevel "快速增长" ;
+    kg:provenance "doc3,doc4,doc5" .
+
+kg:seg_smart_city
+    a kg:MarketSegment ;
+    rdfs:label "智慧城市(路灯/垃圾/井盖)" ;
+    kg:maturityLevel "增长期" ;
+    kg:provenance "doc2,doc4,doc5" .
+
+kg:seg_energy_mgmt
+    a kg:MarketSegment ;
+    rdfs:label "能源管理" ;
+    kg:maturityLevel "快速增长" ;
+    kg:provenance "doc5" .
+
+kg:seg_industrial_iot
+    a kg:MarketSegment ;
+    rdfs:label "工业IoT(预测性维护)" ;
+    kg:maturityLevel "增长期" ;
+    kg:provenance "doc2,doc5" .
+
+kg:seg_global
+    a kg:MarketSegment ;
+    rdfs:label "全球整体市场" ;
+    kg:maturityLevel "规模化增长期" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:reg_europe
+    a kg:Region ;
+    rdfs:label "欧洲" ;
+    kg:frequencyBand "868MHz" ;
+    kg:networkOperators "KPN/Swisscom/Orange/TTN" ;
+    kg:keyDrivers "欧盟绿色协议/EPBD/水危机" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:reg_north_america
+    a kg:Region ;
+    rdfs:label "北美" ;
+    kg:frequencyBand "915MHz" ;
+    kg:networkOperators "Helium/Senet/Actility" ;
+    kg:keyDrivers "工业IoT/公用事业/教室CO2法规" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:reg_latin_america
+    a kg:Region ;
+    rdfs:label "拉美" ;
+    kg:frequencyBand "915MHz" ;
+    kg:networkOperators "American Tower/Everynet" ;
+    kg:keyDrivers "畜牧/农业/智慧城市" ;
+    kg:provenance "doc1,doc2,doc3,doc5" .
+
+kg:reg_middle_east
+    a kg:Region ;
+    rdfs:label "中东" ;
+    kg:frequencyBand "868/915MHz" ;
+    kg:networkOperators "STC/Etisalat" ;
+    kg:keyDrivers "Vision 2030/智慧城市项目" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:reg_china
+    a kg:Region ;
+    rdfs:label "中国" ;
+    kg:frequencyBand "470MHz(CN470)" ;
+    kg:networkOperators "中国LoRa产业生态" ;
+    kg:keyDrivers "智能城市/农业/工业IoT" ;
+    kg:provenance "doc2" .
+
+kg:reg_global
+    a kg:Region ;
+    rdfs:label "全球" ;
+    kg:frequencyBand "多频段" ;
+    kg:networkOperators "148运营商/99国" ;
+    kg:keyDrivers "ITU-T LPWAN国际标准" ;
+    kg:provenance "doc1,doc3" .
+
+kg:prob_disconnection
+    a kg:TechProblem ;
+    rdfs:label "网络掉线/稳定性不足" ;
+    dct:description "设备失联/数据断档/无法远程管控" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:prob_data_insufficient
+    a kg:TechProblem ;
+    rdfs:label "数据上传信息量不足" ;
+    dct:description "单帧51-242字节/占空比1%/业务洞察不足" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:prob_coverage_blind
+    a kg:TechProblem ;
+    rdfs:label "覆盖盲区" ;
+    dct:description "地下室/金属结构/远距离超覆盖" ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:tech_adr
+    a kg:Technology ;
+    rdfs:label "ADR自适应数据速率" ;
+    dct:description "动态调整SF/TP; 实测丢包率3.8%->0.6%功耗降36%" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:tech_relay_ts011
+    a kg:Technology ;
+    rdfs:label "LoRaWAN Relay (TS011-1.0.1)" ;
+    dct:description "电池中继; WOR协议; SX126X/LR11XX支持" ;
+    kg:maturityLevel "成熟(LBM v4)" ;
+    kg:solvesProblem kg:prob_coverage_blind ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:tech_delta_encoding
+    a kg:Technology ;
+    rdfs:label "Delta编码" ;
+    dct:description "仅传差值; 缓变数据压缩50-70%" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1,doc3,doc4,doc5" .
+
+kg:tech_binary_encoding
+    a kg:Technology ;
+    rdfs:label "二进制打包编码" ;
+    dct:description "JSON 40-60B->二进制6-10B缩减80-90%" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:tech_cayenne_lpp
+    a kg:Technology ;
+    rdfs:label "Cayenne LPP" ;
+    dct:description "标准二进制; TTN/ChirpStack自动解析" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc3" .
+
+kg:tech_lzw_compression
+    a kg:Technology ;
+    rdfs:label "LZW轻量压缩" ;
+    dct:description "MCU端可行; 能耗省约7%" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc3" .
+
+kg:tech_edge_computing
+    a kg:Technology ;
+    rdfs:label "边缘计算预处理" ;
+    dct:description "阈值/异常检测/聚合; 减少80-95%上行" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1,doc3,doc4,doc5" .
+
+kg:tech_tinyml
+    a kg:Technology ;
+    rdfs:label "TinyML边缘推理" ;
+    dct:description "MCU端NN<12KB; 语义压缩92:1" ;
+    kg:maturityLevel "新兴" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1,doc4" .
+
+kg:tech_store_forward
+    a kg:Technology ;
+    rdfs:label "Store-and-Forward缓存" ;
+    dct:description "RAM+Flash双缓冲; 断网零丢失" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1,doc2,doc3,doc4,doc5" .
+
+kg:tech_multi_param_fusion
+    a kg:Technology ;
+    rdfs:label "多参数融合编码" ;
+    dct:description "多传感器同帧打包6参数=9字节" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1,doc2,doc3,doc4" .
+
+kg:tech_fuota
+    a kg:Technology ;
+    rdfs:label "FUOTA远程固件升级" ;
+    dct:description "ALCSync+FDBT+RMSP+FMP" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc1,doc4" .
+
+kg:tech_watchdog
+    a kg:Technology ;
+    rdfs:label "硬件看门狗+自愈" ;
+    dct:description "30s超时重启; 分级自愈" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc1,doc3,doc4,doc5" .
+
+kg:tech_comm_state_machine
+    a kg:Technology ;
+    rdfs:label "通信状态机(doc5独创)" ;
+    dct:description "IDLE->SENDING->WAIT_ACK->RETRY->KEEPALIVE->REJOIN; 指数退避" ;
+    kg:maturityLevel "doc5独创" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc5" .
+
+kg:tech_confirmed_uplink
+    a kg:Technology ;
+    rdfs:label "选择性确认上行" ;
+    dct:description "仅关键帧confirmed; 避免ACK风暴" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc1,doc3" .
+
+kg:tech_link_check
+    a kg:Technology ;
+    rdfs:label "LinkCheck链路检测" ;
+    dct:description "低频LinkCheckReq; 功耗代价小" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc1,doc3" .
+
+kg:tech_multi_gateway
+    a kg:Technology ;
+    rdfs:label "多网关冗余覆盖" ;
+    dct:description "2+网关; UPS+备用4G" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_coverage_blind ;
+    kg:provenance "doc1,doc3,doc4" .
+
+kg:tech_class_c
+    a kg:Technology ;
+    rdfs:label "Class C持续监听" ;
+    dct:description "实时确认/配置下发; 功耗增" ;
+    kg:maturityLevel "成熟" ;
+    kg:solvesProblem kg:prob_disconnection ;
+    kg:provenance "doc2,doc4" .
+
+kg:tech_flrc_lr2021
+    a kg:Technology ;
+    rdfs:label "FLRC高速通信(LR2021)" ;
+    dct:description "LR2021 Gen4; 2.6Mbps 52倍提升" ;
+    kg:maturityLevel "新一代" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc1" .
+
+kg:tech_zml_chunklora
+    a kg:Technology ;
+    rdfs:label "自适应分包(ZML-ChunkLoRa)" ;
+    dct:description "动态分包; 提升30%成功率" ;
+    kg:maturityLevel "新兴" ;
+    kg:solvesProblem kg:prob_data_insufficient ;
+    kg:provenance "doc4" .
+
+kg:tech_satellite_ntn
+    a kg:Technology ;
+    rdfs:label "卫星LoRa(NTN)" ;
+    dct:description "偏远区全球覆盖; 延迟高成本高" ;
+    kg:maturityLevel "新兴" ;
+    kg:solvesProblem kg:prob_coverage_blind ;
+    kg:provenance "doc2,doc3" .
+
+kg:chip_sx1262
+    a kg:ChipOrModule ;
+    rdfs:label "SX1262" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen2" ;
+    kg:frequencyBand "sub-GHz(150-960MHz)" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "成熟/低成本/DC-DC" ;
+    kg:provenance "doc1,doc2,doc3,doc4" .
+
+kg:chip_sx1261
+    a kg:ChipOrModule ;
+    rdfs:label "SX1261" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen2" ;
+    kg:frequencyBand "sub-GHz" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "低功率版SX1262" ;
+    kg:provenance "doc1,doc3" .
+
+kg:chip_sx1268
+    a kg:ChipOrModule ;
+    rdfs:label "SX1268" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen2" ;
+    kg:frequencyBand "410-810MHz" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "适合中国CN470" ;
+    kg:provenance "doc2,doc3" .
+
+kg:chip_llcc68
+    a kg:ChipOrModule ;
+    rdfs:label "LLCC68" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen2" ;
+    kg:frequencyBand "sub-GHz(150-960MHz)" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "低成本" ;
+    kg:provenance "doc2,doc3" .
+
+kg:chip_lr1110
+    a kg:ChipOrModule ;
+    rdfs:label "LR1110" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen3" ;
+    kg:frequencyBand "sub-GHz" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "集成GNSS+Wi-Fi扫描" ;
+    kg:provenance "doc1,doc3" .
+
+kg:chip_lr1120
+    a kg:ChipOrModule ;
+    rdfs:label "LR1120" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen3" ;
+    kg:frequencyBand "sub-GHz+2.4GHz+卫星" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "多频段; 跨境物流" ;
+    kg:provenance "doc3,doc4" .
+
+kg:chip_lr1121
+    a kg:ChipOrModule ;
+    rdfs:label "LR1121" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen3" ;
+    kg:frequencyBand "sub-GHz+2.4GHz+卫星" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "全球统一BOM" ;
+    kg:provenance "doc2,doc3" .
+
+kg:chip_lr2021
+    a kg:ChipOrModule ;
+    rdfs:label "LR2021" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen4" ;
+    kg:frequencyBand "sub-GHz+2.4GHz" ;
+    kg:relaySupport "待确认" ;
+    kg:keyFeatures "FLRC 2.6Mbps LoRa Plus" ;
+    kg:provenance "doc1" .
+
+kg:chip_sx127x
+    a kg:ChipOrModule ;
+    rdfs:label "SX127x" ;
+    kg:manufacturedBy kg:co_semtech ;
+    kg:chipGeneration "Gen1" ;
+    kg:frequencyBand "sub-GHz" ;
+    kg:relaySupport "不支持Relay端" ;
+    kg:keyFeatures "CAD不足; 可做被中继终端" ;
+    kg:provenance "doc3" .
+
+kg:chip_rak4631
+    a kg:ChipOrModule ;
+    rdfs:label "RAK4631" ;
+    kg:manufacturedBy kg:co_rak ;
+    kg:chipGeneration "模组" ;
+    kg:frequencyBand "sub-GHz" ;
+    kg:relaySupport "不支持Relay端" ;
+    kg:keyFeatures "nRF52840+SX1262; 开发评估; RUI3暂不支持TS011" ;
+    kg:provenance "doc2,doc3" .
+
+kg:chip_asr6601
+    a kg:ChipOrModule ;
+    rdfs:label "ASR6601" ;
+    kg:manufacturedBy kg:co_asr ;
+    kg:chipGeneration "SoC模组" ;
+    kg:frequencyBand "470-960MHz" ;
+    kg:relaySupport "不支持Relay端" ;
+    kg:keyFeatures "ASR集成MCU+射频; 国产低成本; 可搭Relay组网" ;
+    kg:provenance "doc4" .
+
+kg:chip_stm32wl
+    a kg:ChipOrModule ;
+    rdfs:label "STM32WL55/Ex" ;
+    kg:manufacturedBy kg:co_st_micro ;
+    kg:chipGeneration "SoC" ;
+    kg:frequencyBand "sub-GHz" ;
+    kg:relaySupport "Relay Tx+Rx(预认证)" ;
+    kg:keyFeatures "ST MCU+LBM集成; 通过EU868/IN865/US915预认证测试" ;
+    kg:provenance "doc3,doc4" .
+
+kg:chip_lierda_lrnwb25
+    a kg:ChipOrModule ;
+    rdfs:label "利尔达 L-LRNWB25" ;
+    kg:manufacturedBy kg:co_lierda ;
+    kg:chipGeneration "模组" ;
+    kg:frequencyBand "sub-GHz" ;
+    kg:relaySupport "Relay Tx+Rx" ;
+    kg:keyFeatures "LoRa Alliance认证; 基于SX126X; 可支持TS011" ;
+    kg:provenance "doc4" .
+
+kg:chip_ebyte_e77
+    a kg:ChipOrModule ;
+    rdfs:label "Ebyte E77-900M22S" ;
+    kg:manufacturedBy kg:co_ebyte ;
+    kg:chipGeneration "模组" ;
+    kg:frequencyBand "868-930MHz" ;
+    kg:relaySupport "待确认" ;
+    kg:keyFeatures "小尺寸抗干扰; OEM/ODM; 868/915双频" ;
+    kg:provenance "doc4" .
+
+kg:chip_murata_2pt
+    a kg:ChipOrModule ;
+    rdfs:label "Murata Type 2PT" ;
+    kg:manufacturedBy kg:co_murata ;
+    kg:chipGeneration "模组" ;
+    kg:frequencyBand "sub-GHz+卫星L/S" ;
+    kg:relaySupport "不支持Relay" ;
+    kg:keyFeatures "卫星LoRaWAN模组; 无地面网时通过卫星上传" ;
+    kg:provenance "doc4" .
+
+kg:std_ts011_101
+    a kg:Standard ;
+    rdfs:label "TS011-1.0.1" ;
+    kg:issuingBody "LoRa Alliance" ;
+    dct:description "Relay规范; 2024年9月; 首个全面可互操作版本" .
+
+kg:std_ts011_100
+    a kg:Standard ;
+    rdfs:label "TS011-1.0.0" ;
+    kg:issuingBody "LoRa Alliance" ;
+    dct:description "Relay初版2022; MAC命令一致性不足" .
+
+kg:std_ts001_l2_104
+    a kg:Standard ;
+    rdfs:label "TS001 LoRaWAN L2 1.0.4" ;
+    kg:issuingBody "LoRa Alliance" ;
+    dct:description "链路层规范; Relay终端需基于此" .
+
+kg:std_rp2_103
+    a kg:Standard ;
+    rdfs:label "RP2-1.0.3/1.0.4" ;
+    kg:issuingBody "LoRa Alliance" ;
+    dct:description "区域参数规范" .
+
+kg:std_en14604
+    a kg:Standard ;
+    rdfs:label "EN14604" ;
+    kg:issuingBody "CEN" ;
+    dct:description "欧洲烟雾报警器标准" .
+
+kg:std_epbd
+    a kg:Standard ;
+    rdfs:label "EPBD能源效率指令" ;
+    kg:issuingBody "欧盟" ;
+    dct:description "建筑能效; 驱动计量/IAQ需求" .
+
+kg:std_en16798
+    a kg:Standard ;
+    rdfs:label "EN 16798" ;
+    kg:issuingBody "CEN" ;
+    dct:description "室内环境标准; IAQ政策驱动" .
+
+kg:std_dlms_cosem
+    a kg:Standard ;
+    rdfs:label "DLMS/COSEM" ;
+    kg:issuingBody "IEC" ;
+    dct:description "公用事业计量协议; 中东强制" .
+
+kg:std_itu_t
+    a kg:Standard ;
+    rdfs:label "ITU-T LPWAN国际标准" ;
+    kg:issuingBody "ITU-T" ;
+    dct:description "LoRaWAN被认可为LPWAN国际标准" .
+
+kg:std_ddadue
+    a kg:Standard ;
+    rdfs:label "DDADUE 2025" ;
+    kg:issuingBody "法国" ;
+    dct:description "数字消防法规; 驱动LoRaWAN烟雾探测" .
+
+kg:std_geg
+    a kg:Standard ;
+    rdfs:label "GEG" ;
+    kg:issuingBody "德国" ;
+    dct:description "德国建筑能效法规" .
+
+kg:std_en54
+    a kg:Standard ;
+    rdfs:label "EN54" ;
+    kg:issuingBody "CEN" ;
+    dct:description "欧洲消防系统标准" .
+
+kg:std_leed_v5
+    a kg:Standard ;
+    rdfs:label "LEED v5" ;
+    kg:issuingBody "USGBC" ;
+    dct:description "绿色建筑认证; 加强IAQ要求" .
+
+kg:std_well_v3
+    a kg:Standard ;
+    rdfs:label "WELL v3" ;
+    kg:issuingBody "IWBI" ;
+    dct:description "健康建筑认证; 含IAQ" .
+
+kg:std_cap_2023
+    a kg:Standard ;
+    rdfs:label "CAP 2023-2027" ;
+    kg:issuingBody "欧盟" ;
+    dct:description "共同农业政策; 鼓励数字农业" .
+
+kg:std_fsma
+    a kg:Standard ;
+    rdfs:label "FSMA/食品安全法规" ;
+    kg:issuingBody "FDA" ;
+    dct:description "冷链温度监控法规" .
+
+kg:co_semtech
+    a kg:Company ;
+    rdfs:label "Semtech" ;
+    kg:companyType "芯片供应商" ;
+    dct:description "LoRa核心专利; SX126X/LR11XX/LR2021+LBM协议栈" .
+
+kg:co_lora_alliance
+    a kg:Company ;
+    rdfs:label "LoRa Alliance" ;
+    kg:companyType "标准组织" ;
+    dct:description "TS011 Relay规范; 认证体系; 2025年报" .
+
+kg:co_milesight
+    a kg:Company ;
+    rdfs:label "Milesight (深圳)" ;
+    kg:companyType "竞争对手-高端智能建筑IoT" ;
+    dct:description "IAQ传感器/网关/AI摄像头/能耗" .
+
+kg:co_dragino
+    a kg:Company ;
+    rdfs:label "Dragino (深圳)" ;
+    kg:companyType "竞争对手-OEM平台" ;
+    dct:description "LoRa模组/终端/网关/农业传感器" .
+
+kg:co_rakwireless
+    a kg:Company ;
+    rdfs:label "RAKwireless (深圳)" ;
+    kg:companyType "竞争对手-模组+开发者工具" ;
+    dct:description "LoRa模组/网关/评估套件" .
+
+kg:co_sensecap
+    a kg:Company ;
+    rdfs:label "SenseCAP (Seeed)" ;
+    kg:companyType "竞争对手-垂直行业方案" ;
+    dct:description "农业/环境/智慧城市传感器" .
+
+kg:co_abeeway
+    a kg:Company ;
+    rdfs:label "Abeeway (Actility)" ;
+    kg:companyType "Relay整机厂商" ;
+    dct:description "全球首个商用TS011 Relay; IP68/ATEX" .
+
+kg:co_kroonos
+    a kg:Company ;
+    rdfs:label "Kroonos" ;
+    kg:companyType "Relay整机厂商" ;
+    dct:description "商用Relay评估套件EUR180" .
+
+kg:co_netmore
+    a kg:Company ;
+    rdfs:label "Netmore" ;
+    kg:companyType "网络运营商" ;
+    dct:description "瑞典/葡萄牙部署42900传感器+3500网关" .
+
+kg:co_global_omnium
+    a kg:Company ;
+    rdfs:label "Global Omnium" ;
+    kg:companyType "水务方案商" ;
+    dct:description "Valencia 6万水表+44网关; 97-98%读取率" .
+
+kg:co_iotsens
+    a kg:Company ;
+    rdfs:label "IoTsens" ;
+    kg:companyType "传感器方案商" ;
+    dct:description "20万+设备; 多场景网络复用" .
+
+kg:co_chipsafer
+    a kg:Company ;
+    rdfs:label "Chipsafer (乌拉圭)" ;
+    kg:companyType "畜牧方案商" ;
+    dct:description "Semtech合作; LoRa牛群云端监控" .
+
+kg:co_maxtrack
+    a kg:Company ;
+    rdfs:label "Maxtrack (巴西)" ;
+    kg:companyType "追踪方案商" ;
+    dct:description "LoRa车辆/货物追踪; 扩展畜牧" .
+
+kg:co_tektelic
+    a kg:Company ;
+    rdfs:label "TEKTELIC" ;
+    kg:companyType "网关+终端厂商" ;
+    dct:description "KONA Micro网关+asset tracker" .
+
+kg:co_kerlink
+    a kg:Company ;
+    rdfs:label "Kerlink" ;
+    kg:companyType "网关厂商" ;
+    dct:description "iFemtocell网关; 边缘计算" .
+
+kg:co_st_micro
+    a kg:Company ;
+    rdfs:label "ST Microelectronics" ;
+    kg:companyType "MCU厂商" ;
+    dct:description "STM32CubeWL集成LBM; Relay预认证" .
+
+kg:co_actility
+    a kg:Company ;
+    rdfs:label "Actility" ;
+    kg:companyType "网络服务器厂商" ;
+    dct:description "ThingPark平台; Abeeway母公司" .
+
+kg:co_italgas
+    a kg:Company ;
+    rdfs:label "Italgas (意大利)" ;
+    kg:companyType "公用事业" ;
+    dct:description "Nimbus气表NB-IoT+LoRaWAN; 700万用户" .
+
+kg:co_diehl
+    a kg:Company ;
+    rdfs:label "Diehl Metering" ;
+    kg:companyType "计量方案商" ;
+    dct:description "GCC超180万超声波水表; 沙特本地化" .
+
+kg:co_rak
+    a kg:Company ;
+    rdfs:label "RAKwireless" ;
+    kg:companyType "模组厂商" ;
+    dct:description "RAK4631=nRF52840+SX1262; RUI3固件" .
+
+kg:co_asr
+    a kg:Company ;
+    rdfs:label "ASR Microelectronics" ;
+    kg:companyType "芯片厂商" ;
+    dct:description "ASR6601 LoRa SoC(集成MCU+射频)" .
+
+kg:co_lierda
+    a kg:Company ;
+    rdfs:label "利尔达科技" ;
+    kg:companyType "模组厂商" ;
+    dct:description "L-LRNWB25 LoRa Alliance认证模组" .
+
+kg:co_ebyte
+    a kg:Company ;
+    rdfs:label "成都亿佰特(Ebyte)" ;
+    kg:companyType "模组厂商" ;
+    dct:description "E77-900M22S 868-930MHz模组" .
+
+kg:co_murata
+    a kg:Company ;
+    rdfs:label "Murata(村田)" ;
+    kg:companyType "模组厂商" ;
+    dct:description "Type 2PT卫星LoRaWAN模组" .
+
+kg:src_fmi
+    a kg:DataSource ;
+    rdfs:label "Future Market Insights" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$52亿->$1633亿 41.1% CAGR" .
+
+kg:src_gmi
+    a kg:DataSource ;
+    rdfs:label "GMI Insights" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$37亿->$758亿; 表计占21.7%" .
+
+kg:src_sns
+    a kg:DataSource ;
+    rdfs:label "SNS Insider" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$52亿->$1641亿 41.2% CAGR" .
+
+kg:src_fortune_bi
+    a kg:DataSource ;
+    rdfs:label "Fortune Business Insights" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$108.8亿->$1447亿 33.3%" .
+
+kg:src_lora_report
+    a kg:DataSource ;
+    rdfs:label "LoRa Alliance 2025年报" ;
+    kg:sourceType "行业联盟" ;
+    kg:keyFinding "1.25亿设备/625+认证/360成员" .
+
+kg:src_pw_consulting
+    a kg:DataSource ;
+    rdfs:label "PW Consulting" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$28.5亿->$69.2亿 13.5%(终端细分)" .
+
+kg:src_yihe
+    a kg:DataSource ;
+    rdfs:label "弈赫市场咨询" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$58.6亿->$139.8亿 10.14%" .
+
+kg:src_market_us
+    a kg:DataSource ;
+    rdfs:label "Market.us" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$74亿->$1244亿 32.6%" .
+
+kg:src_mam
+    a kg:DataSource ;
+    rdfs:label "MarketsandMarkets" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "$80亿->$327亿 32.4%" .
+
+kg:src_dataintelo
+    a kg:DataSource ;
+    rdfs:label "Dataintelo" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "畜牧$12.3亿->$48.5亿" .
+
+kg:src_qyresearch
+    a kg:DataSource ;
+    rdfs:label "恒州诚思(QYResearch)" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "LoRaWAN传感器市场" .
+
+kg:src_kbv
+    a kg:DataSource ;
+    rdfs:label "KBV Research" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "欧洲CAGR 36.5%" .
+
+kg:src_semtech_blog
+    a kg:DataSource ;
+    rdfs:label "Semtech Blog" ;
+    kg:sourceType "厂商" ;
+    kg:keyFinding "125M里程碑/水危机/拉美/LBM/LR2021" .
+
+kg:src_semtech_wp
+    a kg:DataSource ;
+    rdfs:label "Semtech白皮书" ;
+    kg:sourceType "厂商白皮书" ;
+    kg:keyFinding "LBM Relay: Low-Cost Battery Extender" .
+
+kg:src_jisa
+    a kg:DataSource ;
+    rdfs:label "JISA 2023" ;
+    kg:sourceType "学术论文" ;
+    kg:keyFinding "LoRa数据压缩Performance/Energy(DOI:10.5753)" .
+
+kg:src_acm_csur
+    a kg:DataSource ;
+    rdfs:label "ACM CSur 2025" ;
+    kg:sourceType "学术论文" ;
+    kg:keyFinding "LoRaWAN数据驱动方案综述(Maurya)" .
+
+kg:src_wiley_itl
+    a kg:DataSource ;
+    rdfs:label "Wiley ITL 2025" ;
+    kg:sourceType "学术论文" ;
+    kg:keyFinding "大规模ACK优化(3000节点)" .
+
+kg:src_mdpi_sensors
+    a kg:DataSource ;
+    rdfs:label "MDPI Sensors 2026" ;
+    kg:sourceType "学术论文" ;
+    kg:keyFinding "数据压缩LZW/Huffman/CMIX对比" .
+
+kg:src_spherical
+    a kg:DataSource ;
+    rdfs:label "Spherical Insights" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "IoT资产追踪$50.2亿->$135.6亿" .
+
+kg:src_grand_view
+    a kg:DataSource ;
+    rdfs:label "Grand View Research" ;
+    kg:sourceType "市场研究" ;
+    kg:keyFinding "畜牧监测$57亿->$148亿" .
+
+kg:prod_p0_water
+    a kg:ProductRecommendation ;
+    rdfs:label "P0-智能水表+漏损" ;
+    kg:priorityLevel "P0" ;
+    dct:description "欧洲水危机+PERTE+98%读取率" ;
+    kg:targetsMarketSegment kg:seg_smart_water ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_p0_asset
+    a kg:ProductRecommendation ;
+    rdfs:label "P0-资产追踪器(GPS+温度)" ;
+    kg:priorityLevel "P0" ;
+    dct:description "12.2% CAGR+LR1110单芯片" ;
+    kg:targetsMarketSegment kg:seg_asset_tracking ;
+    kg:targetsRegion kg:reg_global .
+
+kg:prod_p1_livestock
+    a kg:ProductRecommendation ;
+    rdfs:label "P1-畜牧追踪+瘤胃胶囊" ;
+    kg:priorityLevel "P1" ;
+    dct:description "12.8% CAGR+南美标杆" ;
+    kg:targetsMarketSegment kg:seg_livestock ;
+    kg:targetsRegion kg:reg_latin_america .
+
+kg:prod_p1_building
+    a kg:ProductRecommendation ;
+    rdfs:label "P1-智慧建筑传感器套件" ;
+    kg:priorityLevel "P1" ;
+    dct:description "EPBD/DDADUE/GEG法规" ;
+    kg:targetsMarketSegment kg:seg_smart_building ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_p2_agri
+    a kg:ProductRecommendation ;
+    rdfs:label "P2-精准农业" ;
+    kg:priorityLevel "P2" ;
+    dct:description "水资源紧缺+可持续农业" ;
+    kg:targetsMarketSegment kg:seg_precision_agri ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_p2_smoke
+    a kg:ProductRecommendation ;
+    rdfs:label "P2-LoRaWAN烟雾报警器" ;
+    kg:priorityLevel "P2" ;
+    dct:description "EN14604+8.2% CAGR" ;
+    kg:targetsMarketSegment kg:seg_smart_building ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_parking
+    a kg:ProductRecommendation ;
+    rdfs:label "维持-地磁停车传感器" ;
+    kg:priorityLevel "维持" ;
+    dct:description "已有P0产品; 持续迭代" ;
+    kg:targetsMarketSegment kg:seg_smart_parking ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_first_meter
+    a kg:ProductRecommendation ;
+    rdfs:label "第一-智能表计(水/气)" ;
+    kg:priorityLevel "第一" ;
+    dct:description "占LoRaWAN 21.7%最大份额" ;
+    kg:targetsMarketSegment kg:seg_smart_water ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_first_iaq_d3
+    a kg:ProductRecommendation ;
+    rdfs:label "第一-IAQ环境传感器" ;
+    kg:priorityLevel "第一" ;
+    dct:description "能力匹配最强+EN16798+14.7%" ;
+    kg:targetsMarketSegment kg:seg_smart_building ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_second_meter_mod
+    a kg:ProductRecommendation ;
+    rdfs:label "第二-表计数据采集模组" ;
+    kg:priorityLevel "第二" ;
+    dct:description "水表AMI 28.9% CAGR至1700万" ;
+    kg:targetsMarketSegment kg:seg_smart_water ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_third_coldchain
+    a kg:ProductRecommendation ;
+    rdfs:label "第三-资产追踪/冷链" ;
+    kg:priorityLevel "第三" ;
+    dct:description "资产追踪21-35%+冷链ESG" ;
+    kg:targetsMarketSegment kg:seg_asset_tracking ;
+    kg:targetsRegion kg:reg_global .
+
+kg:prod_first_asset_d4
+    a kg:ProductRecommendation ;
+    rdfs:label "第一-资产追踪终端" ;
+    kg:priorityLevel "第一" ;
+    dct:description "18.5% CAGR+门槛可控" ;
+    kg:targetsMarketSegment kg:seg_asset_tracking ;
+    kg:targetsRegion kg:reg_global .
+
+kg:prod_second_env_d4
+    a kg:ProductRecommendation ;
+    rdfs:label "第二-广域环境监测" ;
+    kg:priorityLevel "第二" ;
+    dct:description "技术重叠+资源复用" ;
+    kg:targetsMarketSegment kg:seg_env_monitoring ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_first_iaq_d5
+    a kg:ProductRecommendation ;
+    rdfs:label "第一-IAQ传感器(4.6分)" ;
+    kg:priorityLevel "第一" ;
+    dct:description "五维评估: 匹配5/增长4/复用5" ;
+    kg:targetsMarketSegment kg:seg_smart_building ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_mid_metering
+    a kg:ProductRecommendation ;
+    rdfs:label "中期-智能表计" ;
+    kg:priorityLevel "中期" ;
+    dct:description "体量最大; 需MID认证" ;
+    kg:targetsMarketSegment kg:seg_smart_water ;
+    kg:targetsRegion kg:reg_europe .
+
+kg:prod_mid_coldchain
+    a kg:ProductRecommendation ;
+    rdfs:label "中期-冷链记录仪" ;
+    kg:priorityLevel "中期" ;
+    dct:description "门槛低; 与IAQ共享技术" ;
+    kg:targetsMarketSegment kg:seg_cold_chain ;
+    kg:targetsRegion kg:reg_global .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_delta_encoding .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_fuota .
+
+kg:prod_p0_water
+    kg:requiresTech kg:tech_watchdog .
+
+kg:prod_p0_asset
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_p0_asset
+    kg:requiresTech kg:tech_confirmed_uplink .
+
+kg:prod_p0_asset
+    kg:requiresTech kg:tech_link_check .
+
+kg:prod_p0_asset
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_p0_asset
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_p0_asset
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_p1_livestock
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_p1_livestock
+    kg:requiresTech kg:tech_satellite_ntn .
+
+kg:prod_p1_livestock
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_p1_livestock
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_p1_livestock
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_cayenne_lpp .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_p1_building
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_p2_agri
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_p2_agri
+    kg:requiresTech kg:tech_multi_gateway .
+
+kg:prod_p2_agri
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_p2_agri
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_p2_agri
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_cayenne_lpp .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_p2_smoke
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_parking
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_parking
+    kg:requiresTech kg:tech_watchdog .
+
+kg:prod_parking
+    kg:requiresTech kg:tech_comm_state_machine .
+
+kg:prod_parking
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_parking
+    kg:requiresTech kg:tech_confirmed_uplink .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_delta_encoding .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_fuota .
+
+kg:prod_first_meter
+    kg:requiresTech kg:tech_watchdog .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_cayenne_lpp .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_first_iaq_d3
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_delta_encoding .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_fuota .
+
+kg:prod_second_meter_mod
+    kg:requiresTech kg:tech_watchdog .
+
+kg:prod_third_coldchain
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_third_coldchain
+    kg:requiresTech kg:tech_confirmed_uplink .
+
+kg:prod_third_coldchain
+    kg:requiresTech kg:tech_link_check .
+
+kg:prod_third_coldchain
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_third_coldchain
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_third_coldchain
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_first_asset_d4
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_first_asset_d4
+    kg:requiresTech kg:tech_confirmed_uplink .
+
+kg:prod_first_asset_d4
+    kg:requiresTech kg:tech_link_check .
+
+kg:prod_first_asset_d4
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_first_asset_d4
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_first_asset_d4
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_second_env_d4
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_second_env_d4
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_second_env_d4
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_second_env_d4
+    kg:requiresTech kg:tech_delta_encoding .
+
+kg:prod_second_env_d4
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_cayenne_lpp .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_first_iaq_d5
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_adr .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_delta_encoding .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_fuota .
+
+kg:prod_mid_metering
+    kg:requiresTech kg:tech_watchdog .
+
+kg:prod_mid_coldchain
+    kg:requiresTech kg:tech_store_forward .
+
+kg:prod_mid_coldchain
+    kg:requiresTech kg:tech_binary_encoding .
+
+kg:prod_mid_coldchain
+    kg:requiresTech kg:tech_edge_computing .
+
+kg:prod_mid_coldchain
+    kg:requiresTech kg:tech_relay_ts011 .
+
+kg:prod_mid_coldchain
+    kg:requiresTech kg:tech_multi_param_fusion .
+
+kg:plan_doc1
+    a kg:ImplementationPlan ;
+    rdfs:label "doc1集成路径" ;
+    dct:description "评估SWL2001(1-2月)->集成Relay(3-4月)->独立Relay产品(4-6月)->NS Relay支持" .
+
+kg:plan_doc3
+    a kg:ImplementationPlan ;
+    rdfs:label "doc3四层框架" ;
+    dct:description "L1射频:SX1262/LR1120+Relay->L2链路:ADR+断链检测->L3数据:二进制+Delta+LZW+S-F->L4应用:事件化+融合" .
+
+kg:plan_doc4
+    a kg:ImplementationPlan ;
+    rdfs:label "doc4两步走" ;
+    dct:description "第一阶段:资产追踪(成熟方案)->第二阶段:环境监测(复用平台)" .
+
+kg:plan_doc5
+    a kg:ImplementationPlan ;
+    rdfs:label "doc5三阶段" ;
+    dct:description "Phase1(2026Q4-27Q1):IAQ V3量产+CE->Phase2(27Q2-Q3):FCC+北美+冷链原型->Phase3(27Q4-28):表计评估+平台标准化" .
+
+kg:analysis_market_size
+    a kg:CrossDocAnalysis ;
+    rdfs:label "市场规模数据口径矛盾" ;
+    kg:finding "5份文档5种口径: FMI $52B->$1633B(41.1%), SNS $52B->$1641B(41.2%), Fortune $108.8B->$1447B(33.3%), PW $28.5B->$69.2B(13.5%终端细分), 弈赫 $58.6B->$139.8B(10.14%)" ;
+    kg:insight "口径差异根源: LoRaWAN整体 vs LoRa终端细分 vs LoRa传感器细分。FMI/SNS/Fortune最宽泛(硬件+平台+服务), PW最窄(仅终端), 弈赫居中" ;
+    kg:analysisType "contradiction" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_first_priority
+    a kg:CrossDocAnalysis ;
+    rdfs:label "第一优先产品方向分歧" ;
+    kg:finding "doc1/2推荐智能水表(规模优先), doc3/5推荐IAQ(匹配优先), doc4推荐资产追踪(增长优先)" ;
+    kg:insight "分歧根源: 评估权重不同。水表为中期战略(需认证), IAQ为近期可落地(已有基础), 资产追踪为增量方向。三者互补非互斥" ;
+    kg:analysisType "contradiction" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_tech_consensus
+    a kg:CrossDocAnalysis ;
+    rdfs:label "技术方案高度共识" ;
+    kg:finding "全部5份文档一致: TS011-1.0.1 Relay + LBM v4(SWL2001) + SX1262/LR11XX" ;
+    kg:insight "共识基础: LBM是唯一完整开源TS011实现; Abeeway已有商用Relay; STM32CubeWL已预认证" ;
+    kg:analysisType "consensus" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_data_depth
+    a kg:CrossDocAnalysis ;
+    rdfs:label "数据压缩方案深度差异" ;
+    kg:finding "doc3/4提供最系统学术依据(JISA/MDPI/ACM论文+LZW/Huffman/CMIX对比); doc5独创统计聚合+趋势编码+事件触发三策略" ;
+    kg:insight "互补: doc3/4学术严谨 + doc5工程实用 = 完整方案" ;
+    kg:analysisType "complement" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_competitive
+    a kg:CrossDocAnalysis ;
+    rdfs:label "竞争格局分析覆盖差异" ;
+    kg:finding "仅doc2系统分析中国LoRaWAN制造商(Milesight/Dragino/RAK/SenseCAP); 其他侧重国际案例" ;
+    kg:insight "建议: 扩展doc2框架到全部方向+补充国际竞品" ;
+    kg:analysisType "divergence" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_ref_quality
+    a kg:CrossDocAnalysis ;
+    rdfs:label "引用质量与可信度差异" ;
+    kg:finding "doc3最规范(71条带URL交叉验证); doc4最多但质量参差(120条含重复; 自注AI生成); 可信度: doc3>doc1>doc5>doc2>doc4" ;
+    kg:insight "doc4数据需二次验证" ;
+    kg:analysisType "divergence" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_company_attr
+    a kg:CrossDocAnalysis ;
+    rdfs:label "文档归属公司差异" ;
+    kg:finding "doc2/3面向HKT; doc5引用华宽通PRD; doc1/4未明确" ;
+    kg:insight "可能: HKT/华宽通为关联实体; 或不同团队/时期产出" ;
+    kg:analysisType "divergence" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:analysis_state_machine
+    a kg:CrossDocAnalysis ;
+    rdfs:label "通信状态机为doc5独创" ;
+    kg:finding "doc5唯一提供完整Mermaid状态机(IDLE->SENDING->WAIT_ACK->RETRY->KEEPALIVE->REJOIN->ERROR->SYS_RESET)+四级自愈" ;
+    kg:insight "工程价值: 可直接转固件; 纳入统一框架标准组件" ;
+    kg:analysisType "complement" ;
+    kg:comparesDocs kg:doc1 ;
+    kg:comparesDocs kg:doc2 ;
+    kg:comparesDocs kg:doc3 ;
+    kg:comparesDocs kg:doc4 ;
+    kg:comparesDocs kg:doc5 .
+
+kg:doc1
+    kg:identifiesMarket kg:seg_smart_water .
+
+kg:doc1
+    kg:identifiesMarket kg:seg_asset_tracking .
+
+kg:doc1
+    kg:identifiesMarket kg:seg_livestock .
+
+kg:doc1
+    kg:identifiesMarket kg:seg_smart_building .
+
+kg:doc1
+    kg:identifiesMarket kg:seg_smart_parking .
+
+kg:doc1
+    kg:identifiesMarket kg:seg_precision_agri .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_smart_water .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_smart_gas .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_asset_tracking .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_smart_building .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_smart_parking .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_precision_agri .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_smart_city .
+
+kg:doc2
+    kg:identifiesMarket kg:seg_industrial_iot .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_smart_water .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_smart_gas .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_asset_tracking .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_smart_building .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_env_monitoring .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_smart_city .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_precision_agri .
+
+kg:doc3
+    kg:identifiesMarket kg:seg_cold_chain .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_smart_water .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_smart_gas .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_asset_tracking .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_env_monitoring .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_smart_city .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_precision_agri .
+
+kg:doc4
+    kg:identifiesMarket kg:seg_cold_chain .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_smart_water .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_smart_gas .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_smart_building .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_smart_parking .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_precision_agri .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_cold_chain .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_env_monitoring .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_smart_city .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_energy_mgmt .
+
+kg:doc5
+    kg:identifiesMarket kg:seg_industrial_iot .
+
+kg:doc1
+    kg:describesTech kg:tech_adr .
+
+kg:doc1
+    kg:describesTech kg:tech_relay_ts011 .
+
+kg:doc1
+    kg:describesTech kg:tech_delta_encoding .
+
+kg:doc1
+    kg:describesTech kg:tech_binary_encoding .
+
+kg:doc1
+    kg:describesTech kg:tech_edge_computing .
+
+kg:doc1
+    kg:describesTech kg:tech_store_forward .
+
+kg:doc1
+    kg:describesTech kg:tech_multi_param_fusion .
+
+kg:doc1
+    kg:describesTech kg:tech_fuota .
+
+kg:doc1
+    kg:describesTech kg:tech_watchdog .
+
+kg:doc1
+    kg:describesTech kg:tech_flrc_lr2021 .
+
+kg:doc1
+    kg:describesTech kg:tech_confirmed_uplink .
+
+kg:doc1
+    kg:describesTech kg:tech_multi_gateway .
+
+kg:doc1
+    kg:describesTech kg:tech_tinyml .
+
+kg:doc2
+    kg:describesTech kg:tech_adr .
+
+kg:doc2
+    kg:describesTech kg:tech_relay_ts011 .
+
+kg:doc2
+    kg:describesTech kg:tech_binary_encoding .
+
+kg:doc2
+    kg:describesTech kg:tech_edge_computing .
+
+kg:doc2
+    kg:describesTech kg:tech_store_forward .
+
+kg:doc2
+    kg:describesTech kg:tech_multi_param_fusion .
+
+kg:doc2
+    kg:describesTech kg:tech_class_c .
+
+kg:doc2
+    kg:describesTech kg:tech_multi_gateway .
+
+kg:doc2
+    kg:describesTech kg:tech_satellite_ntn .
+
+kg:doc3
+    kg:describesTech kg:tech_adr .
+
+kg:doc3
+    kg:describesTech kg:tech_relay_ts011 .
+
+kg:doc3
+    kg:describesTech kg:tech_delta_encoding .
+
+kg:doc3
+    kg:describesTech kg:tech_binary_encoding .
+
+kg:doc3
+    kg:describesTech kg:tech_cayenne_lpp .
+
+kg:doc3
+    kg:describesTech kg:tech_lzw_compression .
+
+kg:doc3
+    kg:describesTech kg:tech_edge_computing .
+
+kg:doc3
+    kg:describesTech kg:tech_store_forward .
+
+kg:doc3
+    kg:describesTech kg:tech_multi_param_fusion .
+
+kg:doc3
+    kg:describesTech kg:tech_watchdog .
+
+kg:doc3
+    kg:describesTech kg:tech_confirmed_uplink .
+
+kg:doc3
+    kg:describesTech kg:tech_link_check .
+
+kg:doc3
+    kg:describesTech kg:tech_multi_gateway .
+
+kg:doc3
+    kg:describesTech kg:tech_satellite_ntn .
+
+kg:doc4
+    kg:describesTech kg:tech_adr .
+
+kg:doc4
+    kg:describesTech kg:tech_relay_ts011 .
+
+kg:doc4
+    kg:describesTech kg:tech_delta_encoding .
+
+kg:doc4
+    kg:describesTech kg:tech_binary_encoding .
+
+kg:doc4
+    kg:describesTech kg:tech_edge_computing .
+
+kg:doc4
+    kg:describesTech kg:tech_store_forward .
+
+kg:doc4
+    kg:describesTech kg:tech_multi_param_fusion .
+
+kg:doc4
+    kg:describesTech kg:tech_fuota .
+
+kg:doc4
+    kg:describesTech kg:tech_watchdog .
+
+kg:doc4
+    kg:describesTech kg:tech_tinyml .
+
+kg:doc4
+    kg:describesTech kg:tech_zml_chunklora .
+
+kg:doc5
+    kg:describesTech kg:tech_adr .
+
+kg:doc5
+    kg:describesTech kg:tech_relay_ts011 .
+
+kg:doc5
+    kg:describesTech kg:tech_delta_encoding .
+
+kg:doc5
+    kg:describesTech kg:tech_binary_encoding .
+
+kg:doc5
+    kg:describesTech kg:tech_edge_computing .
+
+kg:doc5
+    kg:describesTech kg:tech_store_forward .
+
+kg:doc5
+    kg:describesTech kg:tech_multi_param_fusion .
+
+kg:doc5
+    kg:describesTech kg:tech_watchdog .
+
+kg:doc5
+    kg:describesTech kg:tech_comm_state_machine .
+
+kg:doc5
+    kg:describesTech kg:tech_multi_gateway .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_p0_water .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_p0_asset .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_p1_livestock .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_p1_building .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_p2_agri .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_p2_smoke .
+
+kg:doc1
+    kg:recommendsProduct kg:prod_parking .
+
+kg:doc2
+    kg:recommendsProduct kg:prod_first_meter .
+
+kg:doc3
+    kg:recommendsProduct kg:prod_first_iaq_d3 .
+
+kg:doc3
+    kg:recommendsProduct kg:prod_second_meter_mod .
+
+kg:doc3
+    kg:recommendsProduct kg:prod_third_coldchain .
+
+kg:doc4
+    kg:recommendsProduct kg:prod_first_asset_d4 .
+
+kg:doc4
+    kg:recommendsProduct kg:prod_second_env_d4 .
+
+kg:doc5
+    kg:recommendsProduct kg:prod_first_iaq_d5 .
+
+kg:doc5
+    kg:recommendsProduct kg:prod_mid_metering .
+
+kg:doc5
+    kg:recommendsProduct kg:prod_mid_coldchain .
+
+kg:doc1
+    kg:hasPlan kg:plan_doc1 .
+
+kg:doc3
+    kg:hasPlan kg:plan_doc3 .
+
+kg:doc4
+    kg:hasPlan kg:plan_doc4 .
+
+kg:doc5
+    kg:hasPlan kg:plan_doc5 .
+
+kg:tech_relay_ts011
+    kg:definedByStandard kg:std_ts011_101 .
+
+kg:tech_adr
+    kg:definedByStandard kg:std_ts001_l2_104 .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_sx1261 .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_lr1121 .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_relay_ts011
+    kg:supportedByChip kg:chip_lierda_lrnwb25 .
+
+kg:tech_flrc_lr2021
+    kg:supportedByChip kg:chip_lr2021 .
+
+kg:tech_satellite_ntn
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_satellite_ntn
+    kg:supportedByChip kg:chip_lr1121 .
+
+kg:tech_satellite_ntn
+    kg:supportedByChip kg:chip_murata_2pt .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_sx1261 .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_fuota
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_sx1261 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_lr1121 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_adr
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_watchdog
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_store_forward
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_store_forward
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_store_forward
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_store_forward
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_store_forward
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_store_forward
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_edge_computing
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_edge_computing
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_edge_computing
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_edge_computing
+    kg:supportedByChip kg:chip_lierda_lrnwb25 .
+
+kg:tech_edge_computing
+    kg:supportedByChip kg:chip_ebyte_e77 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_lr1121 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_lr1121 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_confirmed_uplink
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_link_check
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_multi_gateway
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_multi_gateway
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_multi_gateway
+    kg:supportedByChip kg:chip_lr1120 .
+
+kg:tech_multi_gateway
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_multi_gateway
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_comm_state_machine
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_comm_state_machine
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_comm_state_machine
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_comm_state_machine
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_comm_state_machine
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_comm_state_machine
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_sx1262 .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_sx1268 .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_llcc68 .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_lr1110 .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_binary_encoding
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_delta_encoding
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_tinyml
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_tinyml
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_tinyml
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_multi_param_fusion
+    kg:supportedByChip kg:chip_rak4631 .
+
+kg:tech_multi_param_fusion
+    kg:supportedByChip kg:chip_asr6601 .
+
+kg:tech_multi_param_fusion
+    kg:supportedByChip kg:chip_stm32wl .
+
+kg:tech_multi_param_fusion
+    kg:supportedByChip kg:chip_lierda_lrnwb25 .
+
+kg:doc1
+    kg:citesSource kg:src_fmi .
+
+kg:doc1
+    kg:citesSource kg:src_gmi .
+
+kg:doc1
+    kg:citesSource kg:src_kbv .
+
+kg:doc1
+    kg:citesSource kg:src_spherical .
+
+kg:doc1
+    kg:citesSource kg:src_dataintelo .
+
+kg:doc1
+    kg:citesSource kg:src_grand_view .
+
+kg:doc1
+    kg:citesSource kg:src_semtech_blog .
+
+kg:doc1
+    kg:citesSource kg:src_semtech_wp .
+
+kg:doc1
+    kg:citesSource kg:src_jisa .
+
+kg:doc1
+    kg:citesSource kg:src_acm_csur .
+
+kg:doc1
+    kg:citesSource kg:src_lora_report .
+
+kg:doc2
+    kg:citesSource kg:src_fmi .
+
+kg:doc2
+    kg:citesSource kg:src_gmi .
+
+kg:doc2
+    kg:citesSource kg:src_lora_report .
+
+kg:doc2
+    kg:citesSource kg:src_semtech_blog .
+
+kg:doc3
+    kg:citesSource kg:src_sns .
+
+kg:doc3
+    kg:citesSource kg:src_fortune_bi .
+
+kg:doc3
+    kg:citesSource kg:src_market_us .
+
+kg:doc3
+    kg:citesSource kg:src_mam .
+
+kg:doc3
+    kg:citesSource kg:src_semtech_wp .
+
+kg:doc3
+    kg:citesSource kg:src_jisa .
+
+kg:doc3
+    kg:citesSource kg:src_mdpi_sensors .
+
+kg:doc3
+    kg:citesSource kg:src_acm_csur .
+
+kg:doc3
+    kg:citesSource kg:src_wiley_itl .
+
+kg:doc4
+    kg:citesSource kg:src_pw_consulting .
+
+kg:doc4
+    kg:citesSource kg:src_dataintelo .
+
+kg:doc4
+    kg:citesSource kg:src_qyresearch .
+
+kg:doc5
+    kg:citesSource kg:src_yihe .
+
+kg:doc5
+    kg:citesSource kg:src_lora_report .
+
+kg:doc5
+    kg:citesSource kg:src_semtech_blog .
+
+kg:metric_m_global_fmi
+    a kg:MarketMetric ;
+    rdfs:label "全球LoRaWAN市场(FMI)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRaWAN整体(硬件+平台+服务)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "52" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "1633" ;
+    kg:forecastYear "2035" ;
+    kg:cagrValue "41.1" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_fmi ;
+    kg:provenance "doc1,doc2" .
+
+kg:metric_m_global_sns
+    a kg:MarketMetric ;
+    rdfs:label "全球LoRaWAN市场(SNS)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRaWAN整体(硬件+平台+服务)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "52" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "1641" ;
+    kg:forecastYear "2035" ;
+    kg:cagrValue "41.2" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_sns ;
+    kg:provenance "doc3" .
+
+kg:metric_m_global_fortune
+    a kg:MarketMetric ;
+    rdfs:label "LoRa/LoRaWAN IoT市场(Fortune)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRa/LoRaWAN IoT(含软件+服务)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "108.8" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "1447" ;
+    kg:forecastYear "2034" ;
+    kg:cagrValue "33.3" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_fortune_bi ;
+    kg:provenance "doc3" .
+
+kg:metric_m_global_yihe
+    a kg:MarketMetric ;
+    rdfs:label "全球LoRaWAN市场(弈赫)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRaWAN(中等口径)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "58.6" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "139.8" ;
+    kg:forecastYear "2034" ;
+    kg:cagrValue "10.14" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_yihe ;
+    kg:provenance "doc5" .
+
+kg:metric_m_terminal_pw
+    a kg:MarketMetric ;
+    rdfs:label "全球LoRa终端市场(PW)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRa终端细分(最窄口径)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "28.5" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "69.2" ;
+    kg:forecastYear "2032" ;
+    kg:cagrValue "13.5" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_pw_consulting ;
+    kg:provenance "doc4" .
+
+kg:metric_m_market_us
+    a kg:MarketMetric ;
+    rdfs:label "LoRa/LoRaWAN IoT市场(Market.us)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRa/LoRaWAN IoT(含服务)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "74" ;
+    kg:baseYear "2023" ;
+    kg:forecastValue "1244" ;
+    kg:forecastYear "2033" ;
+    kg:cagrValue "32.6" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_market_us ;
+    kg:provenance "doc3" .
+
+kg:metric_m_mam
+    a kg:MarketMetric ;
+    rdfs:label "LoRa/LoRaWAN IoT市场(MarketsandMarkets)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRa/LoRaWAN IoT" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "80" ;
+    kg:baseYear "2024" ;
+    kg:forecastValue "327" ;
+    kg:forecastYear "2029" ;
+    kg:cagrValue "32.4" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_mam ;
+    kg:provenance "doc3" .
+
+kg:metric_m_devices
+    a kg:MarketMetric ;
+    rdfs:label "全球LoRaWAN连接设备数" ;
+    kg:metricType "deviceCount" ;
+    kg:metricScope "LoRa Alliance年报" ;
+    kg:metricUnit "亿台" ;
+    kg:baseValue "1.25" ;
+    kg:baseYear "2025" ;
+    kg:cagrValue "25" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_lora_report ;
+    kg:provenance "doc1,doc2,doc3" .
+
+kg:metric_m_eu_water
+    a kg:MarketMetric ;
+    rdfs:label "欧洲智能水表市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "欧洲水表(含多通信技术)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "22" ;
+    kg:baseYear "2025" ;
+    kg:cagrValue "23.9" ;
+    kg:appliesToRegion kg:reg_europe ;
+    kg:aboutMarket kg:seg_smart_water ;
+    kg:measuredBy kg:src_gmi ;
+    kg:provenance "doc1" .
+
+kg:metric_m_eu_water_ami
+    a kg:MarketMetric ;
+    rdfs:label "欧洲LoRaWAN水表AMI节点" ;
+    kg:metricType "deviceCount" ;
+    kg:metricScope "欧洲LoRaWAN水表(仅LoRaWAN)" ;
+    kg:metricUnit "万节点" ;
+    kg:baseValue "370" ;
+    kg:baseYear "2024" ;
+    kg:forecastValue "1700" ;
+    kg:forecastYear "2030" ;
+    kg:cagrValue "28.9" ;
+    kg:appliesToRegion kg:reg_europe ;
+    kg:aboutMarket kg:seg_smart_water ;
+    kg:measuredBy kg:src_fortune_bi ;
+    kg:provenance "doc3" .
+
+kg:metric_m_me_water
+    a kg:MarketMetric ;
+    rdfs:label "中东非智能水表市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "中东非水表" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseYear "2025" ;
+    kg:cagrValue "10.35" ;
+    kg:appliesToRegion kg:reg_middle_east ;
+    kg:aboutMarket kg:seg_smart_water ;
+    kg:measuredBy kg:src_dataintelo ;
+    kg:provenance "doc3" .
+
+kg:metric_m_eu_gas
+    a kg:MarketMetric ;
+    rdfs:label "欧洲智能燃气表渗透率" ;
+    kg:metricType "penetrationRate" ;
+    kg:metricScope "欧洲气表渗透率" ;
+    kg:metricUnit "百分比" ;
+    kg:baseValue "48" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "62" ;
+    kg:forecastYear "2031" ;
+    kg:appliesToRegion kg:reg_europe ;
+    kg:aboutMarket kg:seg_smart_gas ;
+    kg:measuredBy kg:src_fortune_bi ;
+    kg:provenance "doc3" .
+
+kg:metric_m_global_asset
+    a kg:MarketMetric ;
+    rdfs:label "全球IoT资产追踪市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "全球IoT资产追踪(全通信技术)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "50.2" ;
+    kg:baseYear "2024" ;
+    kg:forecastValue "135.6" ;
+    kg:forecastYear "2033" ;
+    kg:cagrValue "12.2" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_asset_tracking ;
+    kg:measuredBy kg:src_spherical ;
+    kg:provenance "doc1" .
+
+kg:metric_m_lorawan_asset
+    a kg:MarketMetric ;
+    rdfs:label "LoRaWAN资产追踪市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRaWAN资产追踪(仅LoRaWAN)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "42" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "208" ;
+    kg:forecastYear "2034" ;
+    kg:cagrValue "21.3" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_asset_tracking ;
+    kg:measuredBy kg:src_dataintelo ;
+    kg:provenance "doc3" .
+
+kg:metric_m_livestock
+    a kg:MarketMetric ;
+    rdfs:label "全球畜牧监测市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "全球畜牧监测(全通信技术)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "57" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "148" ;
+    kg:forecastYear "2033" ;
+    kg:cagrValue "12.8" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_livestock ;
+    kg:measuredBy kg:src_grand_view ;
+    kg:provenance "doc1" .
+
+kg:metric_m_eu_iaq
+    a kg:MarketMetric ;
+    rdfs:label "欧洲IAQ监测方案市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "欧洲IAQ(含多通信技术)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "8.31" ;
+    kg:baseYear "2022" ;
+    kg:forecastValue "13.2" ;
+    kg:forecastYear "2029" ;
+    kg:cagrValue "6.9" ;
+    kg:appliesToRegion kg:reg_europe ;
+    kg:aboutMarket kg:seg_smart_building ;
+    kg:measuredBy kg:src_fortune_bi ;
+    kg:provenance "doc3" .
+
+kg:metric_m_lorawan_aq
+    a kg:MarketMetric ;
+    rdfs:label "LoRaWAN空气质量传感器市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRaWAN空气传感器(仅LoRaWAN)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "36" ;
+    kg:forecastYear "2033" ;
+    kg:cagrValue "14.7" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_env_monitoring ;
+    kg:measuredBy kg:src_dataintelo ;
+    kg:provenance "doc3" .
+
+kg:metric_m_sensor_market
+    a kg:MarketMetric ;
+    rdfs:label "全球LoRaWAN传感器市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "LoRaWAN传感器细分" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "2.11" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "4.75" ;
+    kg:forecastYear "2032" ;
+    kg:cagrValue "12.4" ;
+    kg:appliesToRegion kg:reg_global ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_yihe ;
+    kg:provenance "doc5" .
+
+kg:metric_m_na_terminal_pw
+    a kg:MarketMetric ;
+    rdfs:label "北美LoRa终端市场(PW)" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "北美LoRa终端(占比27.7%)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "7.89" ;
+    kg:baseYear "2025" ;
+    kg:appliesToRegion kg:reg_north_america ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_pw_consulting ;
+    kg:provenance "doc4" .
+
+kg:metric_m_na_lorawan_us
+    a kg:MarketMetric ;
+    rdfs:label "美国LoRaWAN市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "美国LoRaWAN(SNS Insider口径)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "16" ;
+    kg:baseYear "2025" ;
+    kg:appliesToRegion kg:reg_north_america ;
+    kg:aboutMarket kg:seg_global ;
+    kg:measuredBy kg:src_sns ;
+    kg:provenance "doc3" .
+
+kg:metric_m_na_gps_tracker
+    a kg:MarketMetric ;
+    rdfs:label "北美LoRaWAN GPS追踪器" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "北美GPS追踪器(占全球26.71%)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "2.10" ;
+    kg:baseYear "2025" ;
+    kg:appliesToRegion kg:reg_north_america ;
+    kg:aboutMarket kg:seg_asset_tracking ;
+    kg:measuredBy kg:src_pw_consulting ;
+    kg:provenance "doc4" .
+
+kg:metric_m_na_water_ami
+    a kg:MarketMetric ;
+    rdfs:label "北美+欧洲水表AMI节点合计" ;
+    kg:metricType "deviceCount" ;
+    kg:metricScope "北美+欧洲水表AMI(含多通信技术)" ;
+    kg:metricUnit "万节点" ;
+    kg:baseYear "2030" ;
+    kg:forecastValue "15450" ;
+    kg:forecastYear "2030" ;
+    kg:appliesToRegion kg:reg_north_america ;
+    kg:aboutMarket kg:seg_smart_water ;
+    kg:measuredBy kg:src_fortune_bi ;
+    kg:provenance "doc3" .
+
+kg:metric_m_na_iaq
+    a kg:MarketMetric ;
+    rdfs:label "北美IAQ传感器市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "北美IAQ(PW Consulting口径)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "0.79" ;
+    kg:baseYear "2025" ;
+    kg:appliesToRegion kg:reg_north_america ;
+    kg:aboutMarket kg:seg_smart_building ;
+    kg:measuredBy kg:src_pw_consulting ;
+    kg:provenance "doc4" .
+
+kg:metric_m_latam_devices
+    a kg:MarketMetric ;
+    rdfs:label "巴西American Tower LoRaWAN设备" ;
+    kg:metricType "deviceCount" ;
+    kg:metricScope "巴西(圣保罗/里约/贝洛奥里藏特)" ;
+    kg:metricUnit "万台" ;
+    kg:baseValue "40" ;
+    kg:baseYear "2025" ;
+    kg:appliesToRegion kg:reg_latin_america ;
+    kg:aboutMarket kg:seg_smart_city ;
+    kg:measuredBy kg:src_semtech_blog ;
+    kg:provenance "doc1" .
+
+kg:metric_m_latam_aq
+    a kg:MarketMetric ;
+    rdfs:label "拉美+中东非LoRaWAN空气传感器" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "拉美+中东非合计(占全球16%)" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "1.8" ;
+    kg:appliesToRegion kg:reg_latin_america ;
+    kg:aboutMarket kg:seg_env_monitoring ;
+    kg:measuredBy kg:src_dataintelo ;
+    kg:provenance "doc3" .
+
+kg:metric_m_saudi_city
+    a kg:MarketMetric ;
+    rdfs:label "沙特智慧城市市场" ;
+    kg:metricType "marketSize" ;
+    kg:metricScope "沙特智慧城市" ;
+    kg:metricUnit "亿美元" ;
+    kg:baseValue "35.5" ;
+    kg:baseYear "2025" ;
+    kg:forecastValue "147.5" ;
+    kg:forecastYear "2027" ;
+    kg:appliesToRegion kg:reg_middle_east ;
+    kg:aboutMarket kg:seg_smart_city ;
+    kg:measuredBy kg:src_yihe ;
+    kg:provenance "doc5" .

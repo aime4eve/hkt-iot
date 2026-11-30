@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 900" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <rect width="1240" height="900" fill="#FCFCFB"/>
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#1A202C">Why Reference Electrolyte "Leaks" — How a Glass pH Electrode Works</text>
+  <text x="40" y="74" font-size="13" fill="#718096">Longitudinal section · contact zone magnified · schematic, not to scale (dimensions not proportional — principles are)</text>
+  <line x1="40" y1="92" x2="1200" y2="92" stroke="#E2E8F0" stroke-width="2"/>
+
+  <!-- ================= Left: the electrode in the rumen ================= -->
+  <text x="60" y="128" font-size="16" font-weight="600" fill="#0E7C86">In context: the electrode sits in rumen fluid</text>
+  <!-- Rumen fluid bath -->
+  <rect x="60" y="240" width="480" height="330" rx="16" fill="#EAF4F4"/>
+  <path d="M60 256 Q 160 246 300 256 Q 420 266 540 252" fill="none" stroke="#7FBFC6" stroke-width="2"/>
+  <text x="62" y="222" font-size="12" fill="#5C8A90">Rumen fluid (H⁺, K⁺, proteins, fodder particles)</text>
+  <g fill="#5C8A90" opacity="0.7">
+    <circle cx="120" cy="300" r="5"/><circle cx="480" cy="330" r="6"/><circle cx="430" cy="480" r="5"/>
+    <circle cx="150" cy="520" r="4"/><circle cx="500" cy="420" r="4"/><circle cx="90" cy="420" r="3.5"/>
+  </g>
+  <!-- Electrode: glass tube from above -->
+  <g>
+    <rect x="270" y="150" width="60" height="130" fill="#F5F7F9" stroke="#4A5568" stroke-width="2.5"/>
+    <rect x="255" y="128" width="90" height="26" rx="6" fill="#DCE6EE" stroke="#4A5568" stroke-width="2"/>
+    <text x="392" y="142" font-size="12" fill="#4A5568">Cable to meter (mV)</text>
+    <line x1="388" y1="138" x2="348" y2="138" stroke="#A0AEC0" stroke-width="1.2"/>
+    <!-- Glass bulb (left) -->
+    <path d="M270 280 Q 270 340 300 340 Q 330 340 330 280 Z" fill="#C9DBEA" stroke="#2D3748" stroke-width="2.5"/>
+    <text x="168" y="368" font-size="12" fill="#2D3748">① Measuring electrode (glass bulb)</text>
+    <line x1="298" y1="342" x2="270" y2="360" stroke="#A0AEC0" stroke-width="1.2"/>
+    <!-- Reference electrode stem (right) -->
+    <rect x="352" y="270" width="34" height="70" fill="#EDE9E3" stroke="#8A7B66" stroke-width="2"/>
+    <path d="M352 340 Q 352 366 369 366 Q 386 366 386 340 Z" fill="#EDE9E3" stroke="#8A7B66" stroke-width="2"/>
+    <!-- Electrolyte core -->
+    <rect x="362" y="280" width="14" height="60" fill="#C9A96A" opacity="0.85"/>
+    <text x="430" y="308" font-size="12" fill="#8A7B66">② Reference electrode</text>
+    <text x="430" y="328" font-size="12" fill="#8A7B66">(built-in electrolyte reservoir)</text>
+    <line x1="426" y1="322" x2="392" y2="318" stroke="#C9A96A" stroke-width="1.2"/>
+    <!-- Leak path magnifier -->
+    <circle cx="369" cy="356" r="46" fill="none" stroke="#C05A3A" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="240" y="430" font-size="13" fill="#C05A3A" font-weight="600">③ Leak path (magnified right)</text>
+    <line x1="330" y1="424" x2="356" y2="392" stroke="#C05A3A" stroke-width="1.4"/>
+  </g>
+
+  <!-- ================= Right: leak path magnified (teaching core) ================= -->
+  <text x="700" y="136" font-size="16" font-weight="600" fill="#0E7C86">Magnified: the "hourglass" inside</text>
+  <g>
+    <!-- Reference shell -->
+    <path d="M 830 170 L 1080 170 L 1080 520 L 830 520" fill="#FDFBF7" stroke="#8A7B66" stroke-width="3"/>
+    <!-- Sealed electrolyte -->
+    <rect x="836" y="230" width="238" height="284" fill="#C9A96A" opacity="0.5"/>
+    <text x="846" y="248" font-size="13" fill="#8A6A3A">Sealed KCl reference electrolyte</text>
+    <!-- Ag/AgCl wire -->
+    <rect x="940" y="180" width="26" height="160" rx="4" fill="#B8BEC4" stroke="#5F7182" stroke-width="1.5"/>
+    <text x="976" y="196" font-size="12" fill="#5F7182">Ag/AgCl wire (the "zero mark")</text>
+    <!-- Porous ceramic junction -->
+    <rect x="836" y="508" width="238" height="18" fill="#D8CDBB" stroke="#8A7B66" stroke-width="2"/>
+    <text x="846" y="556" font-size="13" fill="#8A7B66">Porous ceramic junction (ions pass slowly)</text>
+    <!-- Leak particles -->
+    <g fill="#C05A3A">
+      <circle cx="880" cy="540" r="3.5"/><circle cx="930" cy="548" r="3.5"/><circle cx="985" cy="538" r="3.5"/>
+      <circle cx="1035" cy="548" r="3.5"/><circle cx="905" cy="562" r="3"/><circle cx="1010" cy="564" r="3"/>
+    </g>
+    <g stroke="#C05A3A" stroke-width="1.4">
+      <line x1="880" y1="526" x2="880" y2="510"/><line x1="930" y1="534" x2="930" y2="518"/>
+      <line x1="985" y1="524" x2="985" y2="508"/><line x1="1035" y1="534" x2="1035" y2="518"/>
+    </g>
+    <text x="1096" y="470" font-size="13" fill="#C05A3A" font-weight="600">↓ Slow one-way leak</text>
+    <!-- Outside rumen fluid -->
+    <rect x="820" y="526" width="272" height="60" fill="#EAF4F4" stroke="#7FBFC6" stroke-width="1.5"/>
+    <text x="836" y="562" font-size="12" fill="#5C8A90">Outside: rumen fluid</text>
+    <!-- Bottom note -->
+    <text x="830" y="622" font-size="13" fill="#C05A3A" font-weight="600">Principle: one very fine leak keeps the inside</text>
+    <text x="830" y="642" font-size="13" fill="#C05A3A" font-weight="600">conductive with the outside — leaking is by design, not a defect.</text>
+  </g>
+
+  <!-- ================= Bottom: hourglass timeline (end-of-life logic) ================= -->
+  <text x="60" y="672" font-size="16" font-weight="600" fill="#0E7C86">The electrolyte is a one-shot "hourglass": empty = zero mark lost = end of life</text>
+  <!-- Hourglass states -->
+  <g>
+    <g transform="translate(140,700)">
+      <path d="M0 0 L44 0 L10 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.75" stroke="#8A7B66" stroke-width="2"/>
+      <text x="72" y="30" font-size="12" fill="#4A5568">Day 0: full</text>
+      <text x="72" y="50" font-size="12" fill="#718096">readings trusted</text>
+    </g>
+    <g transform="translate(300,700)">
+      <path d="M0 0 L44 0 L16 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.75" stroke="#8A7B66" stroke-width="2"/>
+      <path d="M0 56 L44 80 L0 80 Z" fill="#FFFFFF" opacity="0.75"/>
+      <text x="72" y="30" font-size="12" fill="#4A5568">~Day 90: 2/3 left</text>
+      <text x="72" y="50" font-size="12" fill="#718096">drift begins (±0.2)</text>
+    </g>
+    <g transform="translate(500,700)">
+      <path d="M0 0 L44 0 L24 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.4" stroke="#8A7B66" stroke-width="2"/>
+      <path d="M0 34 L44 80 L0 80 Z" fill="#FFFFFF" opacity="0.8"/>
+      <text x="72" y="30" font-size="12" fill="#4A5568">~Day 150: nearly empty</text>
+      <text x="72" y="50" font-size="12" fill="#718096">±0.4 (smaXtec spec)</text>
+    </g>
+    <g transform="translate(760,700)">
+      <path d="M0 0 L44 0 L40 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.12" stroke="#8A7B66" stroke-width="2" stroke-dasharray="5 3"/>
+      <text x="72" y="30" font-size="12" fill="#4A5568">After it empties:</text>
+      <text x="72" y="50" font-size="12" fill="#C05A3A" font-weight="600">pH untrustworthy</text>
+      <text x="72" y="70" font-size="12" fill="#718096">battery has 5 years → pH "dies" first</text>
+    </g>
+  </g>
+  <!-- Countermeasures bar -->
+  <rect x="40" y="812" width="1160" height="60" rx="10" fill="#F0F7F8" stroke="#BFE0E3"/>
+  <text x="60" y="838" font-size="13" fill="#0E7C86" font-weight="600">Two routes out:</text>
+  <text x="160" y="838" font-size="13" fill="#1A202C">Route A = an on-demand metering valve instead of an hourglass — intermittent electrolyte (NiTi valve), 2 years measured;</text>
+  <text x="160" y="860" font-size="13" fill="#1A202C">Route B = no hourglass at all — solid-state chip reference (nothing to leak), though rumen drift remains hard.</text>
+  <text x="40" y="890" font-size="11" fill="#A0AEC0">2026-10-02 · Rumen pH bolus R&amp;D · Teaching schematic (principles hold, not to scale) · EN edition</text>
+</svg>

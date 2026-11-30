@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 980" font-family="-apple-system, PingFang SC, Hiragino Sans GB, sans-serif">
+  <rect width="1240" height="980" fill="#FCFCFB"/>
+  <text x="40" y="44" font-size="26" font-weight="700" fill="#1A202C">头部端盖剖面对比 · 玻璃版 vs 固态版</text>
+  <text x="40" y="72" font-size="14" fill="#718096">同比例 · 同基线 · 鼻端对齐（0 刻度），差异特征编号 ①-④ 与下表对应 · 尺寸 mm</text>
+  <line x1="40" y1="88" x2="1200" y2="88" stroke="#E2E8F0"/>
+
+  <!-- ==================== 左：玻璃版 ==================== -->
+  <g>
+    <text x="60" y="128" font-size="19" font-weight="700" fill="#0E7C86">玻璃版 Glass</text>
+    <text x="200" y="128" font-size="13" fill="#718096">球泡伸出 · 深栅网 · 单实环 · 保护帽</text>
+    <!-- 壳体：穹顶鼻端，顶点在 x=140（0 刻度） -->
+    <path d="M 560 220 L 215 220 Q 140 224 140 320 Q 140 416 215 420 L 560 420"
+          fill="#F8F9FB" stroke="#4A5568" stroke-width="3"/>
+    <!-- 栅槽：周向 8 道分布于鼻端筒壁，过轴剖面=上下壁内的凹陷（深 1.3mm≈9px） -->
+    <g fill="#5F7182" opacity="0.85">
+      <rect x="200" y="223" width="11" height="10" rx="2"/><rect x="222" y="223" width="11" height="10" rx="2"/><rect x="244" y="224" width="11" height="10" rx="2"/>
+      <rect x="200" y="407" width="11" height="10" rx="2"/><rect x="222" y="407" width="11" height="10" rx="2"/><rect x="244" y="406" width="11" height="10" rx="2"/>
+    </g>
+    <!-- 球泡敏感膜：唯一的凸起，尖端 x=129 越过穹顶顶点线 x=140（1.5mm≈11px） -->
+    <circle cx="151" cy="320" r="22" fill="#9FB4C6" stroke="#2D3748" stroke-width="2.5"/>
+    <!-- 电极管 -->
+    <rect x="150" y="300" width="300" height="40" rx="10" fill="#E6EDF3" stroke="#2D3748" stroke-width="2"/>
+    <!-- 锥形密封 -->
+    <ellipse cx="230" cy="320" rx="10" ry="46" fill="#0E7C86" opacity="0.45" stroke="#0E7C86" stroke-width="1.5"/>
+    <!-- 鼻端放大镜（×3）：膜越过端面线 + 栅-膜间隙 -->
+    <g>
+      <circle cx="252" cy="122" r="0" fill="none"/>
+      <g transform="translate(238,132)">
+        <circle cx="0" cy="0" r="96" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2"/>
+        <clipPath id="zoomGlass"><circle cx="0" cy="0" r="94"/></clipPath>
+        <g clip-path="url(#zoomGlass)" stroke-width="2.2">
+          <!-- 穹顶顶点线（0） -->
+          <line x1="-33" y1="-84" x2="-33" y2="84" stroke="#4A5568" stroke-width="3"/>
+          <!-- 球泡：唯一凸起，尖端 -66 越过顶点线 33px（1.5mm×3） -->
+          <circle cx="0" cy="0" r="33" fill="#9FB4C6" stroke="#2D3748" stroke-width="2.5"/>
+          <!-- 鼻端筒壁弧线 + 壁内栅槽（凹陷） -->
+          <path d="M 30 -78 Q -33 -74 -33 -40" fill="none" stroke="#4A5568" stroke-width="3"/>
+          <path d="M 30 78 Q -33 74 -33 40" fill="none" stroke="#4A5568" stroke-width="3"/>
+          <g fill="#5F7182" opacity="0.85">
+            <rect x="-8" y="-80" width="14" height="14" rx="3"/><rect x="16" y="-79" width="14" height="14" rx="3"/>
+            <rect x="-8" y="66" width="14" height="14" rx="3"/><rect x="16" y="65" width="14" height="14" rx="3"/>
+          </g>
+          <!-- 标注 -->
+          <line x1="-66" y1="18" x2="-66" y2="56" stroke="#0E7C86" stroke-width="1.6"/>
+          <text x="-63" y="48" font-size="13" fill="#0E7C86" stroke="none">膜尖（越顶点 1.5）</text>
+          <line x1="23" y1="-58" x2="23" y2="-92" stroke="#0E7C86" stroke-width="1.6"/>
+          <text x="27" y="-64" font-size="13" fill="#0E7C86" stroke="none">栅槽（壁内陷 1.3）</text>
+          <text x="-30" y="-66" font-size="13" fill="#4A5568" stroke="none" transform="translate(14,0)">穹顶顶点 0</text>
+        </g>
+      </g>
+      <line x1="230" y1="196" x2="168" y2="286" stroke="#0E7C86" stroke-width="1.6"/>
+      <text x="352" y="122" font-size="14" fill="#0E7C86" font-weight="600">鼻端放大 ×3</text>
+    </g>
+    <!-- 参比液腔预留（虚线） -->
+    <rect x="290" y="348" width="130" height="50" rx="6" fill="none" stroke="#A0AEC0" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="300" y="336" font-size="12" fill="#A0AEC0">间断式参比液腔（预留）</text>
+    <!-- 端盖接缝（16mm≈114px） -->
+    <line x1="254" y1="212" x2="254" y2="428" stroke="#0E7C86" stroke-width="2" stroke-dasharray="8 5"/>
+    <!-- 单实色环 32-44mm → 229-314px -->
+    <rect x="369" y="217" width="86" height="206" fill="#0E7C86" opacity="0.92"/>
+    <text x="360" y="470" font-size="13" fill="#0E7C86" font-weight="600">单实环 12mm</text>
+    <!-- 差异热点 -->
+    <g font-size="15" font-weight="700" text-anchor="middle" fill="#fff">
+      <circle cx="132" cy="182" r="14" fill="#0E7C86"/><text x="132" y="187">①</text>
+      <circle cx="228" cy="452" r="14" fill="#0E7C86"/><text x="228" y="457">②</text>
+      <circle cx="254" cy="182" r="14" fill="#0E7C86"/><text x="254" y="187">③</text>
+      <circle cx="412" cy="182" r="14" fill="#0E7C86"/><text x="412" y="187">④</text>
+    </g>
+    <!-- 轴向标尺 -->
+    <g stroke="#8A97A5" stroke-width="1.4" font-size="12" fill="#8A97A5">
+      <line x1="140" y1="520" x2="560" y2="520"/>
+      <g stroke-width="1.6">
+        <line x1="140" y1="512" x2="140" y2="528" stroke="#0E7C86"/><line x1="212" y1="514" x2="212" y2="526"/>
+        <line x1="283" y1="514" x2="283" y2="526"/><line x1="355" y1="514" x2="355" y2="526"/>
+        <line x1="426" y1="514" x2="426" y2="526"/><line x1="498" y1="514" x2="498" y2="526"/>
+      </g>
+      <text x="134" y="546" fill="#0E7C86">0</text><text x="204" y="546">10</text><text x="276" y="546">20</text>
+      <text x="348" y="546">30</text><text x="420" y="546">40</text><text x="490" y="546">50</text>
+      <!-- 端盖轴向括注 -->
+      <path d="M 140 566 L 140 576 L 254 576 L 254 566" fill="none" stroke="#0E7C86" stroke-width="1.6"/>
+      <text x="158" y="596" fill="#0E7C86">端盖 14–16（参比液版 +3–6）</text>
+    </g>
+  </g>
+
+  <line x1="620" y1="110" x2="620" y2="610" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="612" y="364" font-size="22" font-weight="700" fill="#A0AEC0" text-anchor="middle">vs</text>
+
+  <!-- ==================== 右：固态版 ==================== -->
+  <g>
+    <text x="680" y="128" font-size="19" font-weight="700" fill="#0E7C86">固态版 ISFET</text>
+    <text x="826" y="128" font-size="13" fill="#718096">平面窗平齐 · 浅缝 · 双细环 · 无帽</text>
+    <!-- 壳体：平头端面在 x=760（与左版鼻面同刻度线） -->
+    <path d="M 1180 220 L 760 220 L 760 420 L 1180 420" fill="#F8F9FB" stroke="#4A5568" stroke-width="3"/>
+    <!-- 平面敏感窗：端面整面深色（φ13 平齐，无任何凸出） -->
+    <rect x="752" y="262" width="10" height="116" fill="#22484E" stroke="#2D3748" stroke-width="2"/>
+    <!-- 芯片贴壁 + 环形密封 -->
+    <rect x="762" y="274" width="40" height="92" fill="#D6E3EC" stroke="#2D3748" stroke-width="2"/>
+    <ellipse cx="826" cy="320" rx="10" ry="46" fill="#0E7C86" opacity="0.45" stroke="#0E7C86" stroke-width="1.5"/>
+    <!-- 浅缝：短浅（0.55mm≈4px），与左版深槽形成反差 -->
+    <g stroke="#5F7182" stroke-width="6" stroke-linecap="round">
+      <line x1="778" y1="228" x2="778" y2="252"/><line x1="800" y1="228" x2="800" y2="252"/>
+      <line x1="778" y1="388" x2="778" y2="412"/><line x1="800" y1="388" x2="800" y2="412"/>
+    </g>
+    <!-- 端盖接缝（10mm≈71px → x=831） -->
+    <line x1="831" y1="212" x2="831" y2="428" stroke="#0E7C86" stroke-width="2" stroke-dasharray="8 5"/>
+    <!-- 双细色环 32-36 / 40-44mm → 229-258 / 286-315px -->
+    <rect x="989" y="217" width="30" height="206" fill="#0E7C86" opacity="0.92"/>
+    <rect x="1046" y="217" width="30" height="206" fill="#0E7C86" opacity="0.92"/>
+    <text x="966" y="470" font-size="13" fill="#0E7C86" font-weight="600">双细环 4mm×2</text>
+    <!-- 差异热点 -->
+    <g font-size="15" font-weight="700" text-anchor="middle" fill="#fff">
+      <circle cx="752" cy="182" r="14" fill="#0E7C86"/><text x="752" y="187">①</text>
+      <circle cx="789" cy="452" r="14" fill="#0E7C86"/><text x="789" y="457">②</text>
+      <circle cx="831" cy="182" r="14" fill="#0E7C86"/><text x="831" y="187">③</text>
+      <circle cx="1032" cy="182" r="14" fill="#0E7C86"/><text x="1032" y="187">④</text>
+    </g>
+    <!-- 轴向标尺（0 与左版同位） -->
+    <g stroke="#8A97A5" stroke-width="1.4" font-size="12" fill="#8A97A5">
+      <line x1="760" y1="520" x2="1180" y2="520"/>
+      <g stroke-width="1.6">
+        <line x1="760" y1="512" x2="760" y2="528" stroke="#0E7C86"/><line x1="832" y1="514" x2="832" y2="526"/>
+        <line x1="903" y1="514" x2="903" y2="526"/><line x1="975" y1="514" x2="975" y2="526"/>
+        <line x1="1046" y1="514" x2="1046" y2="526"/><line x1="1118" y1="514" x2="1118" y2="526"/>
+      </g>
+      <text x="754" y="546" fill="#0E7C86">0</text><text x="824" y="546">10</text><text x="896" y="546">20</text>
+      <text x="968" y="546">30</text><text x="1040" y="546">40</text><text x="1110" y="546">50</text>
+      <path d="M 760 566 L 760 576 L 831 576 L 831 566" fill="none" stroke="#0E7C86" stroke-width="1.6"/>
+      <text x="772" y="596" fill="#0E7C86">端盖 ~10（更短更平）</text>
+    </g>
+  </g>
+
+  <!-- ==================== 差异对照表 ==================== -->
+  <rect x="40" y="628" width="1160" height="270" rx="12" fill="#F5F8FA" stroke="#E2E8F0"/>
+  <g font-size="14">
+    <text x="64" y="660" font-weight="700" fill="#0E7C86">#</text>
+    <text x="104" y="660" font-weight="700" fill="#0E7C86">维度</text>
+    <text x="300" y="660" font-weight="700" fill="#2D3748">玻璃版</text>
+    <text x="760" y="660" font-weight="700" fill="#2D3748">固态版</text>
+    <line x1="60" y1="672" x2="1180" y2="672" stroke="#D8E2E8"/>
+    <text x="64" y="700" fill="#0E7C86" font-weight="700">①</text><text x="104" y="700" fill="#1A202C">传感窗</text>
+    <text x="300" y="700" fill="#4A5568">球泡膜伸出端面 1.5mm（凸）</text>
+    <text x="760" y="700" fill="#4A5568">φ13 平面敏感窗，平齐安装（平）</text>
+    <text x="64" y="736" fill="#0E7C86" font-weight="700">②</text><text x="104" y="736" fill="#1A202C">防护结构</text>
+    <text x="300" y="736" fill="#4A5568">8 道栅槽（深 1.3mm，周向陷入鼻端筒壁）</text>
+    <text x="760" y="736" fill="#4A5568">6 道浅缝（0.55mm，防颗粒覆盖）</text>
+    <text x="64" y="772" fill="#0E7C86" font-weight="700">③</text><text x="104" y="772" fill="#1A202C">端盖轴向</text>
+    <text x="300" y="772" fill="#4A5568">14–16mm，参比液腔版再 +3–6</text>
+    <text x="760" y="772" fill="#4A5568">~10mm，更短更平，无外凸易碎件</text>
+    <text x="64" y="808" fill="#0E7C86" font-weight="700">④</text><text x="104" y="808" fill="#1A202C">色环</text>
+    <text x="300" y="808" fill="#4A5568">单条 12mm 实环</text>
+    <text x="760" y="808" fill="#4A5568">双 4mm 细环（同区域 32–44）</text>
+    <line x1="60" y1="828" x2="1180" y2="828" stroke="#D8E2E8"/>
+    <text x="64" y="856" fill="#718096">共用：主体壳体 φ28×120 · 医疗白哑光 · 标识区 0–29 激光 DPM · 尾部天线圆顶 · 端盖可互换（换模只动端盖件）</text>
+    <text x="64" y="882" fill="#718096">姿态：玻璃版天然头重→传感窗朝下 ｜ 固态版极轻→尾部配重块调配</text>
+  </g>
+  <text x="40" y="946" font-size="12" fill="#A0AEC0">2026-10-02 · 瘤胃pH胶囊调研/外观概念 · 概念剖面非工程图纸，结构详图为阶段 1 交付物</text>
+</svg>
