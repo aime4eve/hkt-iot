@@ -1,0 +1,38 @@
+{
+ "id": {
+  "entityType": "RPC",
+  "id": "c462afa0-a355-4681-845c-ee22f56d0d38"
+ },
+ "createdTime": 1795372603846,
+ "tenantId": {
+  "entityType": "TENANT",
+  "id": "f0c794c0-e903-11ef-a8ee-99a8c68f9649"
+ },
+ "deviceId": {
+  "entityType": "DEVICE",
+  "id": "e7740b10-dcd6-11f1-8ac2-9b57e1be74c1"
+ },
+ "expirationTime": 1795459004379,
+ "request": {
+  "id": "c462afa0-a355-4681-845c-ee22f56d0d38",
+  "tenantId": {
+   "entityType": "TENANT",
+   "id": "f0c794c0-e903-11ef-a8ee-99a8c68f9649"
+  },
+  "deviceId": {
+   "entityType": "DEVICE",
+   "id": "e7740b10-dcd6-11f1-8ac2-9b57e1be74c1"
+  },
+  "oneway": true,
+  "expirationTime": 1795459004379,
+  "body": {
+   "method": "RawDownlink",
+   "params": "{\"type\":\"HEX\",\"fport\":10,\"confirmed\":true,\"payload\":\"686B7401453900000000000000000000000000001E\"}"
+  },
+  "persisted": true,
+  "retries": 0
+ },
+ "response": "{\"success\": true}",
+ "status": "SUCCESSFUL",
+ "additionalInfo": null
+}

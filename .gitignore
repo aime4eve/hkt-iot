@@ -13,3 +13,6 @@ HKT-DeviceHub/output/
 
 # AI editor state
 .zcode/
+
+# agent worktrees
+.worktrees/

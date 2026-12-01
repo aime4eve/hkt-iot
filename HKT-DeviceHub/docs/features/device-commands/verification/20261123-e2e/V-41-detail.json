@@ -1,0 +1,20 @@
+{
+ "commandId": 262,
+ "deviceId": 56,
+ "command": "setReportConfig",
+ "status": "SENT",
+ "payload": {
+  "slots": [],
+  "runMode": 0,
+  "idleReportIntervalMinutes": 30
+ },
+ "tbRpcId": "c462afa0-a355-4681-845c-ee22f56d0d38",
+ "correlationId": "69",
+ "failureReason": null,
+ "supersededBy": null,
+ "expectedIntervalAtCreation": 1800,
+ "createdAt": "2026-11-22T18:36:44.368756Z",
+ "updatedAt": "2026-11-22T18:36:48.140187Z",
+ "sentAt": "2026-11-22T18:36:48.139547Z",
+ "ackedAt": null
+}

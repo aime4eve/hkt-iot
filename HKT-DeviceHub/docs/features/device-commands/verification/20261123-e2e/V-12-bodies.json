@@ -1,0 +1,18 @@
+{
+ "list-cross-project": {
+  "items": [],
+  "total": 0
+ },
+ "detail-cross": {
+  "message": "resource not found or not accessible for this project",
+  "code": "DEVICE_NOT_FOUND",
+  "status": 404,
+  "error": "Not Found"
+ },
+ "detail-missing": {
+  "message": "resource not found or not accessible for this project",
+  "code": "DEVICE_NOT_FOUND",
+  "status": 404,
+  "error": "Not Found"
+ }
+}

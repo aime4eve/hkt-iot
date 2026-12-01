@@ -1,0 +1,7 @@
+[
+ "GET /api/v1/devices/{deviceId}/commands",
+ "POST /api/v1/devices/{deviceId}/commands",
+ "POST /api/v1/commands/{commandId}/cancel",
+ "GET /api/v1/commands",
+ "GET /api/v1/commands/{commandId}"
+]

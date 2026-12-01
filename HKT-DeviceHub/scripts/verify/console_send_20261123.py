@@ -1096,7 +1096,7 @@ def cmd_deployed(_args):
     """Public schema of dev after the deploy: V10 applied, existing rows untouched, clean startup."""
     history = sql206("SELECT version || '|' || success FROM public.flyway_schema_history ORDER BY installed_rank").split()
     check("V-D1", "dev 公共库：Flyway 历史含 V10 且 success，V1–V9 原样",
-          history, history[-2:] == ["9|t", "10|t"] and history[:-1] == [("%d|t" % i) for i in range(1, 10)])
+          history, history[-2:] == ["9|true", "10|true"] and history[:-1] == [("%d|true" % i) for i in range(1, 10)])
     col = sql206("SELECT column_name || '|' || data_type || '|' || coalesce(character_maximum_length::text, '') "
                  "|| '|' || is_nullable FROM information_schema.columns WHERE table_schema = 'public' "
                  "AND table_name = 'device_commands' AND column_name = 'operator'")
@@ -1129,7 +1129,7 @@ def cmd_predeploy(_args):
     check("V-D0", "部署前基线：V1–V9 已应用、无 V10；设备 56/57 期望间隔 1800 且无在途命令；当前分钟不在两台设备开窗 ±2 分钟内",
           {"deviceCommands": shape, "history": history[-2:], "device57": [interval57, last57],
            "device56": [interval56, last56], "inFlight57": len(flying57), "inFlight56": len(flying56), "minute": minute},
-          history[-1] == "9|t" and interval57 == 1800 and interval56 == 1800 and not flying57 and not flying56
+          history[-1] == "9|true" and interval57 == 1800 and interval56 == 1800 and not flying57 and not flying56
           and not any(abs((minute - w) % 60) <= 2 for w in (21, 51, 19, 49)),
           note="开窗时刻按 prompt §1：设备 56 ≈ :21/:51、设备 57 ≈ :03/:33（实测已漂移到 :19/:49），四个分钟数都避开")
 

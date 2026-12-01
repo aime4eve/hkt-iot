@@ -1,0 +1,16 @@
+{
+ "commandId": 268,
+ "deviceId": 61,
+ "command": "setTimeSync",
+ "status": "PENDING",
+ "payload": {},
+ "tbRpcId": "5fa5f8fe-fc7b-403f-a966-072ab240a955",
+ "correlationId": "75",
+ "failureReason": null,
+ "supersededBy": null,
+ "expectedIntervalAtCreation": 60,
+ "createdAt": "2026-11-23T01:08:24.974091Z",
+ "updatedAt": "2026-11-23T01:08:25.040185Z",
+ "sentAt": null,
+ "ackedAt": null
+}
