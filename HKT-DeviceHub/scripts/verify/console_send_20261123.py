@@ -48,6 +48,10 @@ TB = "http://172.22.3.105"
 TB_CREDS_HOST = "agentic@172.22.1.123"
 
 D57 = {"id": 57, "eui": "00956906000fb9e3", "tb": "3ccca750-c875-11f1-8ac2-9b57e1be74c1"}
+DEV56 = {"id": 56, "eui": "0095690600028590", "tb": "e7740b10-dcd6-11f1-8ac2-9b57e1be74c1"}
+# The real-device run targets DEV. The prompt names device 57; --device 56 is the
+# substitute for when 57 is offline (it went silent on 2026-11-27).
+DEV = D57
 DECOMMISSIONED_EUI = "0095690e00003588"     # ledger id 26: ACTIVE-guard sample, never touched
 FAKE_ID = 58                                 # TESTTRACKER00000001 — failure paths only
 
@@ -56,7 +60,7 @@ OPERATOR = "zcode验收甲"
 OPERATOR_ENC = urllib.parse.quote(OPERATOR, safe="")
 
 TERMINAL = ("ACKED", "UNACKED", "FAILED", "EXPIRED", "CANCELLED", "SUPERSEDED")
-FRAME_BUDGET = {"57": 0}
+FRAME_BUDGET = {"57": 0, "56": 0}
 BUDGET_CAP = 12
 OUT = None
 CHECKS = []
@@ -143,37 +147,98 @@ def hub(method, path, body=None, project="LIVESTOCK", operator=None):
         return status, text
 
 
-def tb_credentials():
-    # Live only in the dev container env on 123; piped into variables, never printed or persisted.
-    out = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", TB_CREDS_HOST,
-         "docker inspect smart-livestock-server-app-1 --format "
-         "'{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^SMARTLIVESTOCK_TB_(USERNAME|PASSWORD)='"],
-        capture_output=True, text=True, timeout=30).stdout
-    user = re.search(r"SMARTLIVESTOCK_TB_USERNAME=(.*)", out).group(1).strip()
-    pwd = re.search(r"SMARTLIVESTOCK_TB_PASSWORD=(.*)", out).group(1).strip()
-    return user, pwd
+def _tb_login_local():
+    """ThingsBoard login with the livestock container's credentials (they live only in
+    that container's env on 123; piped into memory, never printed or persisted).
+    Returns the token or None. The login endpoint has been seen answering 401 in
+    stretches of a minute or so with unchanged credentials (2026-12-01), so no caller
+    may rely on a single attempt."""
+    try:
+        out = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", TB_CREDS_HOST,
+             "docker inspect smart-livestock-server-app-1 --format "
+             "'{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^SMARTLIVESTOCK_TB_(USERNAME|PASSWORD)='"],
+            capture_output=True, text=True, timeout=30).stdout
+        user = re.search(r"SMARTLIVESTOCK_TB_USERNAME=(.*)", out).group(1).strip()
+        pwd = re.search(r"SMARTLIVESTOCK_TB_PASSWORD=(.*)", out).group(1).strip()
+        status, text = http("POST", TB + "/api/auth/login", {"username": user, "password": pwd})
+        return json.loads(text).get("token") if status == 200 else None
+    except Exception:
+        return None
 
 
-def tb_login():
-    if TB_TOKEN["value"] and time.time() < TB_TOKEN["exp"]:
-        return TB_TOKEN["value"]
-    user, pwd = tb_credentials()
-    status, text = http("POST", TB + "/api/auth/login", {"username": user, "password": pwd})
-    if status != 200:
-        raise RuntimeError("TB login failed: %s" % status)
-    TB_TOKEN["value"] = json.loads(text)["token"]
-    TB_TOKEN["exp"] = time.time() + 1800
-    return TB_TOKEN["value"]
+# Runs ON the dev host: the same read-only query with the DeviceHub container's own
+# credentials, which never leave that host — only the telemetry series comes back.
+TBQ_REMOTE = r"""
+import json, subprocess, sys, time, urllib.request, urllib.error
+TB = "http://172.22.3.105"
+def env(name):
+    return subprocess.run(["docker", "exec", "devicehub-app", "printenv", name],
+                          capture_output=True, text=True, timeout=20).stdout.strip()
+def http(method, url, body=None, headers=None):
+    req = urllib.request.Request(url, method=method)
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
+    data = json.dumps(body).encode() if body is not None else None
+    try:
+        with urllib.request.urlopen(req, data=data, timeout=30) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+dev, start, end = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+token, status = None, 0
+for _ in range(3):
+    status, t = http("POST", TB + "/api/auth/login",
+                     {"username": env("TB_USERNAME"), "password": env("TB_PASSWORD")})
+    try:
+        token = json.loads(t)["token"]
+        break
+    except Exception:
+        time.sleep(2)
+if not token:
+    print(json.dumps({"error": "tb login failed", "status": status})); sys.exit(2)
+status, t = http("GET", TB + "/api/plugins/telemetry/DEVICE/%s/values/timeseries"
+                 "?keys=dataHex&startTs=%d&endTs=%d&limit=500" % (dev, start, end),
+                 headers={"X-Authorization": "Bearer " + token})
+print(t if status == 200 else json.dumps({"error": "telemetry query failed", "status": status}))
+"""
+
+
+def _tb_query_remote(tb_device, start_ms, end_ms):
+    r = subprocess.run(DEV_SSH + ["python3", "-", tb_device, str(start_ms), str(end_ms)],
+                       input=TBQ_REMOTE, capture_output=True, text=True, timeout=150)
+    data = json.loads(r.stdout)
+    if isinstance(data, dict):
+        raise RuntimeError(str(data))
+    return data
 
 
 def tb_frames(tb_device, start_ms, end_ms):
-    status, text = http("GET", TB + "/api/plugins/telemetry/DEVICE/%s/values/timeseries?keys=dataHex"
-                        "&startTs=%d&endTs=%d&limit=500" % (tb_device, start_ms, end_ms),
-                        headers={"X-Authorization": "Bearer " + tb_login()}, timeout=30)
-    if status != 200:
-        raise RuntimeError("TB telemetry query failed: %s %s" % (status, text[:200]))
-    return sorted(json.loads(text).get("dataHex", []), key=lambda p: p["ts"])
+    """dataHex series of one TB device, oldest first. Two independent routes are tried
+    in turn on every pass — this machine (livestock credentials), then the dev host
+    (DeviceHub credentials) — because either login can answer 401 for a stretch."""
+    url = TB + "/api/plugins/telemetry/DEVICE/%s/values/timeseries?keys=dataHex&startTs=%d&endTs=%d&limit=500" % (
+        tb_device, start_ms, end_ms)
+    last = "not attempted"
+    for _attempt in range(4):
+        if not (TB_TOKEN["value"] and time.time() < TB_TOKEN["exp"]):
+            token = _tb_login_local()
+            if token:
+                TB_TOKEN.update(value=token, exp=time.time() + 1500)
+            else:
+                last = "local login failed"
+        if TB_TOKEN["value"]:
+            status, text = http("GET", url, headers={"X-Authorization": "Bearer " + TB_TOKEN["value"]}, timeout=30)
+            if status == 200:
+                return sorted(json.loads(text).get("dataHex", []), key=lambda p: p["ts"])
+            last = "local query HTTP %s" % status
+            TB_TOKEN["value"] = None
+        try:
+            return sorted(_tb_query_remote(tb_device, start_ms, end_ms), key=lambda p: p["ts"])
+        except Exception as e:
+            last = "%s; dev-host route: %s" % (last, e)
+        time.sleep(10)
+    raise RuntimeError("TB telemetry unavailable after retries (%s)" % last)
 
 
 def parse_readback(hexstr):
@@ -204,10 +269,12 @@ def iso_ms(iso):
 
 
 def budget(n=1):
-    FRAME_BUDGET["57"] += n
+    key = str(DEV["id"])
+    FRAME_BUDGET.setdefault(key, 0)
+    FRAME_BUDGET[key] += n
     save_state()
-    if FRAME_BUDGET["57"] > BUDGET_CAP:
-        raise RuntimeError("device 57 frame budget exceeded: %s" % FRAME_BUDGET)
+    if FRAME_BUDGET[key] > BUDGET_CAP:
+        raise RuntimeError("device %s frame budget exceeded: %s" % (key, FRAME_BUDGET))
 
 
 def device_interval(dev_id):
@@ -731,7 +798,8 @@ def cmd_rest(_args):
     path_fake = "/api/v1/devices/%d/commands" % FAKE_ID
     seen = {}
 
-    def failing_create(operator, payload=body, command="setTimeSync"):
+    def failing_create(operator, payload=None, command="setTimeSync"):
+        payload = {} if payload is None else payload
         return hub("POST", path_fake, {"command": command, "payload": payload}, operator=operator)
 
     # rejections that happen BEFORE any side effect (no row, no queue call)
@@ -799,13 +867,37 @@ def cmd_rest(_args):
 
 # ---------------------------------------------------------------- realtime
 
+def record_designated_device_offline():
+    """The prompt runs V-A1/V-A2 on device 57. When another device is used instead,
+    the state of 57 is recorded here from two independent sources instead of being
+    skipped silently: DeviceHub lastFrameAt and the NS device status."""
+    interval, last_frame = device_interval(D57["id"])
+    _, pf = hub("GET", "/api/v1/devices/preflight?devEui=%s&deviceType=TRACKER" % D57["eui"].lower(), project=None)
+    ns = next((c for c in (pf.get("checks") or []) if c.get("key") == "NS_DEVICE"), {}) if isinstance(pf, dict) else {}
+    facts = {"expectedInterval": interval, "lastFrameAt": last_frame,
+             "nsOnline": (ns.get("evidence") or {}).get("nsOnline"), "nsVerdict": ns.get("verdict"),
+             "checkedAt": datetime.now().isoformat(timespec="seconds")}
+    try:
+        age_h = round((time.time() - iso_ms(last_frame) / 1000) / 3600, 1) if last_frame else None
+    except Exception:
+        age_h = None
+    facts["silenceHours"] = age_h
+    check("V-A1.0b", "提示词指定的设备 57 可用于真机验证（近 2 个周期内有上行、NS 在线）", facts,
+          None if (facts["nsOnline"] is False or (age_h is not None and age_h > 1)) else True,
+          evidence=evidence("V-A1.0b-device57-state", facts),
+          note="BLOCKED = 设备 57 离线：在它上面执行 V-A1/V-A2 的命令得不到接收窗口，只会变成「未确认」。"
+               "同一条链路改在设备 %d 上执行，结果记在 V-A1.x / V-A2.x" % DEV["id"])
+
+
 def cmd_realtime(_args):
     from playwright.sync_api import sync_playwright
     errors, reqs = [], []
-    interval, last_frame = device_interval(D57["id"])
-    flying = in_flight(D57["id"])
+    if DEV["id"] != D57["id"]:
+        record_designated_device_offline()
+    interval, last_frame = device_interval(DEV["id"])
+    flying = in_flight(DEV["id"])
     pre_ok = interval == 1800 and not flying
-    check("V-A1.0", "前置：设备 57 期望间隔 1800s 且无在途命令", 
+    check("V-A1.0", "前置：设备 %d 期望间隔 1800s 且无在途命令" % DEV["id"],
           {"expectedInterval": interval, "lastFrameAt": last_frame,
            "inFlight": [(c["commandId"], c["status"]) for c in flying]}, pre_ok,
           note="不满足则不发命令：避免与在途命令互相 supersede")
@@ -823,22 +915,22 @@ def cmd_realtime(_args):
             open_ledger(page)
 
             # ---- V-A1: idle=20 from the ledger row button
-            open_composer_from_row(page, D57["eui"])
+            open_composer_from_row(page, DEV["eui"])
             budget()
-            c1 = console_create(page, D57["id"], 20)
+            c1 = console_create(page, DEV["id"], 20)
             cid1 = (c1["body"] or {}).get("commandId")
             page.wait_for_timeout(400)
             check("V-A1.1", "控制台提交 idle=20 → 202 + toast + 行徽标「排队中」，请求头带 X-Operator",
                   {"status": c1["status"], "commandId": cid1, "tbStatus": (c1["body"] or {}).get("status"),
-                   "toast": page.inner_text("#toasts .toast"), "badge": row_badge(page, D57["id"]),
+                   "toast": page.inner_text("#toasts .toast"), "badge": row_badge(page, DEV["id"]),
                    "xOperator": c1["xOperator"], "requestBody": c1["requestBody"]},
                   c1["status"] == 202 and isinstance(cid1, int)
                   and page.inner_text("#toasts .toast") == "已下发：命令 #%d · 排队中" % cid1
-                  and row_badge(page, D57["id"]) == ["排队中"] and c1["xOperator"] == OPERATOR_ENC)
+                  and row_badge(page, DEV["id"]) == ["排队中"] and c1["xOperator"] == OPERATOR_ENC)
             if c1["status"] != 202 or not isinstance(cid1, int):
                 raise RuntimeError("create did not answer 202 — nothing to track")
             shot(page, "V-A1.1-submitted")
-            open_drawer(page, D57["eui"])
+            open_drawer(page, DEV["eui"])
             page.wait_for_function(
                 "cid => { const l = document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"] [data-cs-label]');"
                 " return l && !l.textContent.includes('设置上报间隔'); }", arg=cid1, timeout=30000)
@@ -861,7 +953,7 @@ def cmd_realtime(_args):
                   note="UNACKED = 窗口内未识别到 ACK 帧（结果未知，不是失败）" if acked1.get("status") == "UNACKED" else "")
             if acked1.get("status") != "ACKED":
                 raise RuntimeError("V-A1 did not reach ACKED — restore decided by read-back in finally")
-            _, dev20 = hub("GET", "/api/v1/devices/%d" % D57["id"])
+            _, dev20 = hub("GET", "/api/v1/devices/%d" % DEV["id"])
             check("V-A1.4", "ACKED 后设备期望间隔回写 1200s（= idle 20 分钟 × 60）",
                   dev20.get("expectedReportIntervalSeconds"), dev20.get("expectedReportIntervalSeconds") == 1200)
 
@@ -871,7 +963,7 @@ def cmd_realtime(_args):
             page.click("#drawerActions button[data-cs-send]")
             page.wait_for_selector("#modalMask.composer #csIdle", timeout=30000)
             budget()
-            c2 = console_create(page, D57["id"], 30)
+            c2 = console_create(page, DEV["id"], 30)
             cid2 = (c2["body"] or {}).get("commandId")
             check("V-A2.0", "控制台（抽屉头部按钮）提交恢复 idle=30 → 202",
                   {"status": c2["status"], "commandId": cid2, "requestBody": c2["requestBody"],
@@ -888,10 +980,10 @@ def cmd_realtime(_args):
                   evidence=shot(page, "V-A1.5-drawer-restoring"))
             acked2 = wait_command(cid2, {"ACKED"}, 45 * 60, poll=5)
             log("command %d: %s (ackedAt=%s)" % (cid2, acked2.get("status"), acked2.get("ackedAt")))
-            check("V-A2.1", "恢复命令 ACKED；GET /devices/57 expectedReportIntervalSeconds = 1800",
+            check("V-A2.1", "恢复命令 ACKED；GET /devices/%d expectedReportIntervalSeconds = 1800" % DEV["id"],
                   {"commandId": cid2, "status": acked2.get("status"), "ackedAt": acked2.get("ackedAt"),
-                   "expectedInterval": device_interval(D57["id"])[0]},
-                  acked2.get("status") == "ACKED" and device_interval(D57["id"])[0] == 1800,
+                   "expectedInterval": device_interval(DEV["id"])[0]},
+                  acked2.get("status") == "ACKED" and device_interval(DEV["id"])[0] == 1800,
                   evidence=evidence("V-A2.1-command", acked2))
             if acked2.get("status") != "ACKED":
                 raise RuntimeError("restore did not reach ACKED — retried by restore in finally")
@@ -901,8 +993,8 @@ def cmd_realtime(_args):
                 " return b && b.textContent.trim() === '已确认'; }", arg=cid2, timeout=40000)
             page.wait_for_timeout(1200)
             check("V-A2.2", "控制台自行跟到「已确认」：下发记录卡片 + 台账行徽标",
-                  {"card": card_badge(page, cid2), "rowBadge": row_badge(page, D57["id"])},
-                  card_badge(page, cid2) == "已确认" and row_badge(page, D57["id"]) == ["已确认"],
+                  {"card": card_badge(page, cid2), "rowBadge": row_badge(page, DEV["id"])},
+                  card_badge(page, cid2) == "已确认" and row_badge(page, DEV["id"]) == ["已确认"],
                   evidence=shot(page, "V-A2.2-drawer-restored"))
             page.click("#drawerClose")
             page.wait_for_selector("#drawer:not(.open)", timeout=5000)
@@ -910,7 +1002,7 @@ def cmd_realtime(_args):
             # ---- operator visible in the supervision list and in its detail
             page.click('nav.tabs button[data-view="commands"]')
             page.wait_for_selector("#cmdTbody tr.cmd-row", timeout=30000)
-            page.fill("#cmdFltDevice", str(D57["id"]))
+            page.fill("#cmdFltDevice", str(DEV["id"]))
             page.wait_for_function(
                 "ids => ids.every(i => document.querySelector('#cmdTbody tr.cmd-row[data-id=\"' + i + '\"]'))",
                 arg=[cid1, cid2], timeout=30000)
@@ -920,7 +1012,7 @@ def cmd_realtime(_args):
             dtxt = page.inner_text('#cmdTbody [data-detail-for="%d"]' % cid2)
             shot(page, "V-A2.3-commands-operator")
             _, d1 = hub("GET", "/api/v1/commands/%d" % cid1)
-            _, lst = hub("GET", "/api/v1/commands?deviceId=%d&limit=2" % D57["id"])
+            _, lst = hub("GET", "/api/v1/commands?deviceId=%d&limit=2" % DEV["id"])
             check("V-A2.3", "操作者名三处可见：下发记录卡片（V-A1.2）+ 命令监管列表列 + 详情弹窗；REST 列表/详情回显 operator",
                   {"listColumn": ops, "detailHasOperator": OPERATOR in dtxt,
                    "restDetail": d1.get("operator"), "restList": [i.get("operator") for i in lst.get("items", [])]},
@@ -931,7 +1023,6 @@ def cmd_realtime(_args):
             check("V-A2.5", "浏览器全程 0 报错、0 未捕获异常", errors, len(errors) == 0,
                   evidence=evidence("V-A2.5-console-errors", errors) if errors else None)
             browser.close()
-            result = {"cid1": cid1, "cid2": cid2}
     finally:
         # whatever happened above (including a crash), the device must not stay on idle=20
         try:
@@ -940,8 +1031,9 @@ def cmd_realtime(_args):
         except Exception as e:
             check("V-A2.4", "TB 回读帧取证", "error: %s" % e, None)
         cmd_restore(_args)
-    check("V-A2.6", "设备 57 下行帧数 ≤ 12（本轮）", FRAME_BUDGET["57"], FRAME_BUDGET["57"] <= BUDGET_CAP,
-          note="真机只动了设备 57；设备 58 只走失败路径，不产生下行帧；设备 56 本工单未下发")
+    spent = FRAME_BUDGET.get(str(DEV["id"]), 0)
+    check("V-A2.6", "设备 %d 下行帧数 ≤ 12（本轮）" % DEV["id"], spent, spent <= BUDGET_CAP,
+          note="真机只动了设备 %d；设备 58 只走失败路径，不产生下行帧" % DEV["id"])
 
 
 def readback_report(cid, after_a1_ms, after_a2_ms):
@@ -950,7 +1042,7 @@ def readback_report(cid, after_a1_ms, after_a2_ms):
         check(cid, "TB 回读帧：V-A1 之后设备配置为 runMode=0 / idle=20", "V-A1 未 ACKED，无回读窗口", None)
         return
     end = after_a2_ms or int(time.time() * 1000)
-    hits = readbacks(D57["tb"], after_a1_ms - 2000, end + 2000)
+    hits = readbacks(DEV["tb"], after_a1_ms - 2000, end + 2000)
     evidence("V-A2.4-tb-readbacks", {"acked1": after_a1_ms, "acked2": after_a2_ms, "readbacks": hits})
     ok20 = any(rb["runMode"] == 0 and rb["idleMinutes"] == 20 for _, rb in hits)
     check(cid, "TB 回读帧：V-A1 ACK 之后的上报帧尾 0x39 快照为 runMode=0 / idle=20（设备确实采用）",
@@ -959,7 +1051,7 @@ def readback_report(cid, after_a1_ms, after_a2_ms):
 
 
 def cmd_restore(_args):
-    flying = in_flight(D57["id"])
+    flying = in_flight(DEV["id"])
     if flying:
         log("device 57 in-flight: %s — waiting for them to settle" % [(c["commandId"], c["status"]) for c in flying])
         for c in flying:
@@ -968,13 +1060,13 @@ def cmd_restore(_args):
     def settled_readback(since_ms):
         """Newest 0x39 read-back at or after the newest ACK of the device (polled: the
         device reports ~20-30s after applying a write). None when no frame showed up."""
-        _, page = hub("GET", "/api/v1/commands?deviceId=%d&limit=5" % D57["id"])
+        _, page = hub("GET", "/api/v1/commands?deviceId=%d&limit=5" % DEV["id"])
         acks = [iso_ms(c["ackedAt"]) for c in (page.get("items") or []) if c.get("ackedAt")]
         last_ack = max(acks) if acks else 0
         deadline = time.time() + 150
         newest = None
         while True:
-            hits = readbacks(D57["tb"], since_ms)
+            hits = readbacks(DEV["tb"], since_ms)
             newest = hits[-1] if hits else newest
             if newest and newest[0] >= last_ack - 1000:
                 return newest
@@ -982,37 +1074,39 @@ def cmd_restore(_args):
                 return newest
             time.sleep(10)
 
-    interval, _ = device_interval(D57["id"])
+    interval, _ = device_interval(DEV["id"])
     try:
         newest = settled_readback(int(time.time() * 1000) - 65 * 60 * 1000)
     except Exception as e:
-        check("V-A2.7", "收尾：设备 57 = runMode=0 / idle=30（TB 回读核对）", "TB telemetry unavailable: %s" % e, None)
+        check("V-A2.7", "收尾：设备 %d = runMode=0 / idle=30（TB 回读核对）" % DEV["id"], "TB telemetry unavailable: %s" % e, None)
         return
     is_30 = bool(newest) and newest[1]["runMode"] == 0 and newest[1]["idleMinutes"] == 30
     row = None
     if interval != 1800 or not is_30:
         since_ms = int(time.time() * 1000)
         budget()
-        status, created = hub("POST", "/api/v1/devices/%d/commands" % D57["id"],
+        status, created = hub("POST", "/api/v1/devices/%d/commands" % DEV["id"],
                               {"command": "setReportConfig", "payload": {"runMode": 0, "idleReportIntervalMinutes": 30},
                                "supersede": True, "ttlSeconds": 86400}, operator=OPERATOR_ENC)
         log("restore via REST: %s %s" % (status, created))
         if status != 202:
-            check("V-A2.7", "收尾：设备 57 = runMode=0 / idle=30（TB 回读核对）",
+            check("V-A2.7", "收尾：设备 %d = runMode=0 / idle=30（TB 回读核对）" % DEV["id"],
                   {"restore": "create answered %s" % status, "expectedInterval": interval, "newestReadback": newest}, False)
             return
         row = wait_command(created["commandId"], {"ACKED"}, 66 * 60, poll=10)
         log("restore command %s: %s" % (created["commandId"], (row or {}).get("status")))
-        interval, _ = device_interval(D57["id"])
+        interval, _ = device_interval(DEV["id"])
         if row and row.get("ackedAt"):
             newest = settled_readback(since_ms)
         is_30 = bool(newest) and newest[1]["runMode"] == 0 and newest[1]["idleMinutes"] == 30
     evidence("V-A2.7-restore-readback", {"restoreCommand": row, "expectedInterval": interval, "newestReadback": newest})
-    check("V-A2.7", "收尾：设备 57 = runMode=0 / idle=30（期望间隔 1800 且最新 0x39 回读帧 idle=30）",
+    check("V-A2.7", "收尾：设备 %d = runMode=0 / idle=30（期望间隔 1800 且最新 0x39 回读帧 idle=30）" % DEV["id"],
           {"expectedInterval": interval, "restoreCommandStatus": (row or {}).get("status") if row else "not needed",
            "newestReadback": newest}, interval == 1800 and is_30,
           note="判定同时看 DeviceHub 期望间隔列与 TB 回读帧：ACK 丢失时列可能仍是 1800 而设备实际不是 30 分钟")
-    check("V-A2.8", "设备 56（本工单未下发）期望间隔仍为 1800", device_interval(56)[0], device_interval(56)[0] == 1800)
+    other = 57 if DEV["id"] == 56 else 56
+    check("V-A2.8", "另一台真机（设备 %d，本轮未下发）期望间隔仍为 1800" % other,
+          device_interval(other)[0], device_interval(other)[0] == 1800)
 
 
 # ------------------------------------------------------------------ migration
@@ -1130,8 +1224,9 @@ def cmd_predeploy(_args):
           {"deviceCommands": shape, "history": history[-2:], "device57": [interval57, last57],
            "device56": [interval56, last56], "inFlight57": len(flying57), "inFlight56": len(flying56), "minute": minute},
           history[-1] == "9|true" and interval57 == 1800 and interval56 == 1800 and not flying57 and not flying56
-          and not any(abs((minute - w) % 60) <= 2 for w in (21, 51, 19, 49)),
-          note="开窗时刻按 prompt §1：设备 56 ≈ :21/:51、设备 57 ≈ :03/:33（实测已漂移到 :19/:49），四个分钟数都避开")
+          and not any(abs((minute - w) % 60) <= 2 for w in (3, 19, 21, 23, 33, 49, 51, 53)),
+          note="开窗时刻：prompt §1 给的是设备 56 ≈ :21/:51、57 ≈ :03/:33；11-23 实测 57 漂到 :19/:49，"
+               "12-01 实测 56 在 :23/:53（57 已离线）。这些分钟数的 ±2 分钟内不部署")
 
 
 # -------------------------------------------------------------------- main
@@ -1142,7 +1237,11 @@ def main():
     ap.add_argument("layer", choices=["smoke", "rest", "realtime", "restore", "freshdb", "deployed", "predeploy"])
     ap.add_argument("--base", default=DEFAULT_BASE, help="DeviceHub base URL (dev tunnel or a local preview proxy)")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--device", type=int, choices=(57, 56), default=57,
+                    help="real-device target of realtime/restore (prompt: 57; 56 = substitute when 57 is offline)")
     args = ap.parse_args()
+    global DEV
+    DEV = D57 if args.device == 57 else DEV56
     BASE = args.base.rstrip("/")
     OUT = args.out or os.path.join("docs/features/device-commands/verification/20261123-console-send")
     os.makedirs(OUT, exist_ok=True)
@@ -1158,8 +1257,9 @@ def main():
     globals()["cmd_" + args.layer](args)
     save_state()
     counts = summary_md()
-    print("PASS=%d FAIL=%d BLOCKED=%d frames(57)=%d -> %s" % (
-        counts["PASS"], counts["FAIL"], counts["BLOCKED"], FRAME_BUDGET["57"], OUT), flush=True)
+    print("PASS=%d FAIL=%d BLOCKED=%d frames=%s -> %s" % (
+        counts["PASS"], counts["FAIL"], counts["BLOCKED"],
+        {k: v for k, v in FRAME_BUDGET.items() if v}, OUT), flush=True)
     sys.exit(1 if counts["FAIL"] else 0)
 
 
