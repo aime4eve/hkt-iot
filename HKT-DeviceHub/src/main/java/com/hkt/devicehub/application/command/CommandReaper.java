@@ -20,8 +20,11 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -223,13 +226,31 @@ public class CommandReaper {
     }
 
     /**
+     * Newest-first order used to pick the row a device is reconciled against:
+     * by ACK time first (the device applies commands in reception order, so
+     * the last acknowledged one is its current configuration), then by row
+     * id. Rows without an ACK time sort oldest.
+     */
+    private static final Comparator<DeviceCommand> NEWEST_ACKED_FIRST =
+            Comparator.comparing(DeviceCommand::getAckedAt, Comparator.nullsFirst(Comparator.<Instant>naturalOrder()))
+                    .thenComparing(DeviceCommand::getId, Comparator.nullsFirst(Comparator.<Long>naturalOrder()))
+                    .reversed();
+
+    /**
      * Idempotent reconcile for the expected-interval write-back (MR-4 review
      * B2): a crash between the AckMatcher's ACKED CAS and the column-level
      * UPDATE would leave the device column at its old value forever. Every
-     * round re-checks ACKED setReportConfig rows against the device column
-     * and re-writes on mismatch. Command volume is small (downlinks are
-     * rare), so scanning all ACKED setReportConfig rows is bounded in
-     * practice; failures are per-row isolated.
+     * round re-checks the device column against the NEWEST ACKED
+     * setReportConfig row of each device and re-writes on mismatch.
+     *
+     * <p>Only the newest acknowledged row per device counts (2026-12-01,
+     * found while verifying the ledger command composer): checking every
+     * ACKED row rewrote the column back and forth each round as soon as one
+     * device held two acknowledged interval commands with different values,
+     * and which value survived depended on the row order of an unordered
+     * query. Command volume is small (downlinks are rare), so scanning all
+     * ACKED setReportConfig rows is bounded in practice; failures are
+     * per-row isolated.</p>
      */
     private void reconcileExpectedIntervals(Tallies t) {
         List<DeviceCommand> acked;
@@ -239,7 +260,12 @@ public class CommandReaper {
             log.warn("[CommandReaper] expected-interval reconcile aborted: {}", summarize(e));
             return;
         }
+        Map<Long, DeviceCommand> newestPerDevice = new HashMap<>();
         for (DeviceCommand row : acked) {
+            newestPerDevice.merge(row.getDeviceId(), row,
+                    (a, b) -> NEWEST_ACKED_FIRST.compare(a, b) <= 0 ? a : b);
+        }
+        for (DeviceCommand row : newestPerDevice.values()) {
             try {
                 OptionalLong idle = AckWindows.configuredIdleSeconds(row, objectMapper, log,
                         "[CommandReaper]", "reconcile skipped");

@@ -474,6 +474,113 @@ class CommandReaperTest {
     }
 
     @Test
+    void reconcileUsesOnlyTheNewestAckedRowPerDevice() {
+        // 2026-12-01: two acknowledged interval commands with different
+        // values on one device. The device column already matches the NEWEST
+        // one, so nothing may be written — checking every ACKED row (the old
+        // behaviour) rewrote the column back and forth every round. Both
+        // query orders must behave the same.
+        DeviceCommand older = ackedReportRow(283L, NOW.minusSeconds(90), reportPayloadJson(20));
+        DeviceCommand newer = ackedReportRow(284L, NOW.minusSeconds(60), reportPayloadJson(30));
+        RegisteredDevice device = device(CAPS);
+        device.setExpectedReportIntervalSeconds(1800);
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device));
+        updatesApplyTo(device);
+        givenInFlight();
+        for (List<DeviceCommand> order : List.of(List.of(older, newer), List.of(newer, older))) {
+            when(commandRepository.findByStatusAndCommand(DeviceCommandStatus.ACKED, "setReportConfig"))
+                    .thenReturn(order);
+
+            reaper.reap();
+        }
+
+        verify(deviceRepository, never()).updateExpectedReportIntervalSeconds(anyLong(), org.mockito.ArgumentMatchers.anyInt());
+        assertEquals(1800, device.getExpectedReportIntervalSeconds());
+    }
+
+    @Test
+    void reconcileRewritesAStaleColumnToTheNewestAckedValueOnly() {
+        // The column sits on the OLDER value (dev 2026-12-01: the device
+        // column said 600 s while the newest acknowledged command was 30
+        // min): exactly one write, to the newest value — never back to the
+        // older one, whatever order the rows come in.
+        DeviceCommand older = ackedReportRow(285L, NOW.minusSeconds(15_000), reportPayloadJson(10));
+        DeviceCommand newer = ackedReportRow(288L, NOW.minusSeconds(60), reportPayloadJson(30));
+        RegisteredDevice device = device(CAPS);
+        device.setExpectedReportIntervalSeconds(600);
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(device));
+        updatesApplyTo(device);
+        givenInFlight();
+        when(commandRepository.findByStatusAndCommand(DeviceCommandStatus.ACKED, "setReportConfig"))
+                .thenReturn(List.of(newer, older)); // the order that used to let the stale value win
+
+        reaper.reap();
+
+        verify(deviceRepository).updateExpectedReportIntervalSeconds(DEVICE_ID, 1800);
+        verify(deviceRepository, never()).updateExpectedReportIntervalSeconds(DEVICE_ID, 600);
+        verify(deviceRepository, org.mockito.Mockito.times(1))
+                .updateExpectedReportIntervalSeconds(anyLong(), org.mockito.ArgumentMatchers.anyInt());
+        assertEquals(1800, device.getExpectedReportIntervalSeconds());
+    }
+
+    @Test
+    void reconcileJudgesEachDeviceAgainstItsOwnNewestRow() {
+        DeviceCommand deviceANewest = ackedReportRow(290L, NOW.minusSeconds(60), reportPayloadJson(10));
+        DeviceCommand deviceBOlder = ackedReportRow(291L, NOW.minusSeconds(90), reportPayloadJson(10));
+        deviceBOlder.setDeviceId(8L);
+        DeviceCommand deviceBNewest = ackedReportRow(292L, NOW.minusSeconds(30), reportPayloadJson(30));
+        deviceBNewest.setDeviceId(8L);
+        RegisteredDevice deviceA = device(CAPS);
+        deviceA.setExpectedReportIntervalSeconds(1800); // stale: newest acknowledged row says 10 min
+        RegisteredDevice deviceB = device(CAPS);
+        deviceB.setId(8L);
+        deviceB.setExpectedReportIntervalSeconds(600); // stale: newest acknowledged row says 30 min
+        when(deviceRepository.findById(DEVICE_ID)).thenReturn(Optional.of(deviceA));
+        when(deviceRepository.findById(8L)).thenReturn(Optional.of(deviceB));
+        updatesApplyTo(deviceA, deviceB);
+        givenInFlight();
+        when(commandRepository.findByStatusAndCommand(DeviceCommandStatus.ACKED, "setReportConfig"))
+                .thenReturn(List.of(deviceANewest, deviceBNewest, deviceBOlder));
+
+        reaper.reap();
+
+        verify(deviceRepository).updateExpectedReportIntervalSeconds(DEVICE_ID, 600);
+        verify(deviceRepository).updateExpectedReportIntervalSeconds(8L, 1800);
+        verify(deviceRepository, org.mockito.Mockito.times(2))
+                .updateExpectedReportIntervalSeconds(anyLong(), org.mockito.ArgumentMatchers.anyInt());
+        assertEquals(600, deviceA.getExpectedReportIntervalSeconds());
+        assertEquals(1800, deviceB.getExpectedReportIntervalSeconds());
+    }
+
+    /** An ACKED setReportConfig row acknowledged at the given instant. */
+    private DeviceCommand ackedReportRow(long id, Instant ackedAt, String payload) {
+        DeviceCommand row = sentRow(ackedAt.minusSeconds(30), 7200, payload);
+        row.setId(id);
+        row.setStatus(DeviceCommandStatus.ACKED);
+        row.setAckedAt(ackedAt);
+        return row;
+    }
+
+    /**
+     * Makes the mocked column-level update land on the device object the
+     * repository returns, as the real UPDATE lands on the row — without it a
+     * row-by-row reconcile cannot see its own previous write.
+     */
+    private void updatesApplyTo(RegisteredDevice... devices) {
+        when(deviceRepository.updateExpectedReportIntervalSeconds(anyLong(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenAnswer(inv -> {
+                    long id = inv.getArgument(0);
+                    int seconds = inv.getArgument(1);
+                    for (RegisteredDevice updated : devices) {
+                        if (updated.getId() == id) {
+                            updated.setExpectedReportIntervalSeconds(seconds);
+                        }
+                    }
+                    return 1;
+                });
+    }
+
+    @Test
     void unparsablePayloadSkipsJudgmentWithoutMisjudge() {
         // "解析失败→跳过+WARN，不误判": the row stays SENT untouched.
         DeviceCommand row = sentRow(NOW.minusSeconds(999_999), 7200, "not-json{");
