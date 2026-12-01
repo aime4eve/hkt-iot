@@ -1702,7 +1702,7 @@ async function startReconcile(row) {
 const CS_POLL_MS = 15000;                 // design §4: 15s, in-flight devices only
 const CS_WATCH_MAX_MS = 60 * 60 * 1000;   // per-device tracking cap: 60 minutes
 const CS_LINGER_MS = 60000;               // a terminal badge stays this long, then leaves the row
-const CS_MIN_MINUTES = 10, CS_MAX_MINUTES = 1440;   // platform floor / cap (contract §4.1)
+const CS_MIN_MINUTES = 1, CS_MAX_MINUTES = 1440;    // platform floor / cap (contract §4.1; 2026-12-01 ruling: floor = firmware range)
 const CS_FACTORY_DEFAULT_MINUTES = 30;    // tracker factory cadence (M0 real-device evidence)
 const CS_TTL_OPTIONS = [[3600, '1 小时'], [21600, '6 小时'], [86400, '24 小时'], [604800, '7 天']];
 const CS_TYPE_LABELS = { setReportConfig: '设置上报间隔', setTimeSync: '时间同步' };
@@ -1923,7 +1923,7 @@ function csSlotHtml(i, title) {
   const s = csComposer.slots[i];
   return '<div class="cmd-slot" data-cs-slot="' + i + '"><div class="t">' + title + '</div>' +
     '<div class="cmd-field" style="margin-bottom:0">' +
-    '<label>间隔（分钟）</label><input type="number" class="cs-int" min="10" max="1440" step="1" value="' + esc(s.int) + '">' +
+    '<label>间隔（分钟）</label><input type="number" class="cs-int" min="1" max="1440" step="1" value="' + esc(s.int) + '">' +
     '<label class="inline">开始</label><input type="time" class="cs-start" value="' + esc(s.start) + '">' +
     '<label class="inline">结束</label><input type="time" class="cs-end" value="' + esc(s.end) + '">' +
     '</div></div>';
@@ -1942,7 +1942,7 @@ function csComposerHtml() {
       '<div class="kv"><span class="k">何时送达</span><span class="v">Class A 设备：命令在设备下一次上报后下发，最长约等一个上报周期</span></div>' +
     '</div>' +
     '<div id="csReport"' + (report ? '' : ' hidden') + '>' +
-      '<div class="cmd-field"><label>上报间隔（分钟）</label><input type="number" id="csIdle" min="10" max="1440" step="1" value="' + c.idle + '">' +
+      '<div class="cmd-field"><label>上报间隔（分钟）</label><input type="number" id="csIdle" min="1" max="1440" step="1" value="' + c.idle + '">' +
         '<span class="cmd-chips" id="csChips">' + [10, 20, 30, 60].map(v => '<button type="button" data-cs-chip="' + v + '">' + v + '</button>').join('') + '</span></div>' +
       '<div class="cmd-preview" id="csPreview"></div>' +
       '<details class="cmd-adv" id="csAdv"><summary>高级：按时间段设置不同间隔 <span class="badge warn" title="' + esc(CS_ADV_NOTE) + '">实验性</span></summary>' +
@@ -1950,7 +1950,7 @@ function csComposerHtml() {
           '<div class="cmd-hint" style="color:var(--warn);margin-bottom:var(--space-1)">' + esc(CS_ADV_NOTE) + '</div>' +
           csSlotHtml(0, '时段 1（必填）') +
           csSlotHtml(1, '时段 2（选填，留空则全天只有时段 1）') +
-          '<div class="cmd-field" style="margin-top:var(--space-2)"><label>空闲时段间隔</label><input type="number" id="csFree" min="10" max="1440" step="1" value="' + c.free + '">' +
+          '<div class="cmd-field" style="margin-top:var(--space-2)"><label>空闲时段间隔</label><input type="number" id="csFree" min="1" max="1440" step="1" value="' + c.free + '">' +
             ' <span class="cmd-hint">不在任何时段内时使用，默认 = 设备当前周期</span></div>' +
         '</div>' +
       '</details>' +
@@ -2086,6 +2086,9 @@ function csPaint() {
   $('#csErr').textContent = err || c.submitError;
   $('#csPreview').innerHTML = built.preview;
   $('#csPayload').textContent = JSON.stringify({ command: c.type, payload: built.payload == null ? '…' : built.payload, supersede: f.supersede, ttlSeconds: f.ttl });
+  /* validation gate on the confirm button: disabled while the form is invalid
+     or the device is blocked, so "no reaction on click" can never happen */
+  $('#modalConfirm').disabled = !!c.blocked || !!err || built.payload == null;
   /* design §3.3: supersede off while the device still has in-flight commands */
   $('#csInFlight').textContent = !f.supersede && c.inFlight.length
     ? '该设备已有 ' + c.inFlight.length + ' 条在途命令（' + c.inFlight.map(x => '#' + x.commandId + ' ' + csStatusLabel(x.status)).join('、') + '），新命令将排在其后'
@@ -2138,7 +2141,8 @@ async function submitComposer() {
     if (e.status === 503) csWatchChanged(c.device.id);
   } finally {
     c.submitting = false;
-    btn.disabled = !!c.blocked;
+    /* csComposer is null on the success path (composer already closed) */
+    btn.disabled = !!c.blocked || (!!csComposer && !!csValidate(csForm()));
     btn.textContent = '确认下发';
   }
 }

@@ -67,12 +67,17 @@ class ReportConfigPayloadTest {
     // ------------------------------------------------------------- illegal
 
     @Test
-    void idleIntervalOutsideNarrowedRangeIsRejected() {
+    void idleIntervalOutsideRangeIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> new ReportConfigPayload(0, 0, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new ReportConfigPayload(0, 9, List.of()));
         assertThrows(IllegalArgumentException.class, () -> new ReportConfigPayload(0, 1441, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new ReportConfigPayload(1, 9, List.of(
-                slot("06:00", "20:00", 10))));
+    }
+
+    @Test
+    void oneMinuteFloorAcceptedAfter2026_12_01Ruling() {
+        // 2026-12-01 ruling: platform floor lifted to the firmware range.
+        assertDoesNotThrow(() -> new ReportConfigPayload(0, 1, List.of()));
+        assertDoesNotThrow(() -> new ReportConfigPayload(1, 30, List.of(
+                slot("06:00", "20:00", 1))));
     }
 
     @Test
@@ -124,8 +129,7 @@ class ReportConfigPayloadTest {
     }
 
     @Test
-    void slotIntervalOutsideNarrowedRangeIsRejected() {
-        assertThrows(IllegalArgumentException.class, () -> slot("06:00", "12:00", 9));
+    void slotIntervalOutsideRangeIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> slot("06:00", "12:00", 1441));
     }
 

@@ -89,10 +89,10 @@
 | 字段 | 规则 |
 |---|---|
 | `runMode` | 0=常发（idle）或 1=按时段 |
-| `idleReportIntervalMinutes` | 10–1440 分钟（平台收窄：固件 1–1440，<10min 电池承诺作废，平台前置拒绝） |
+| `idleReportIntervalMinutes` | 1–1440 分钟（2026-12-01 裁决：下限放开到固件全范围，硬件已确认支持 1 分钟上报） |
 | `slots` | runMode=1 必填 1–2 项；runMode=0 **必须缺省或空数组**（见下方增补规则） |
 | `slot.start/end` | 严格 `HH:mm`（两位小时:两位分，`6:00`/`06:00:30` 均拒绝）；`start != end` |
-| `slot.intervalMinutes` | 10–1440；两时段跨午夜展开后不得重叠（端点相接合法：06:00-20:00 与 20:00-06:00 相邻合法） |
+| `slot.intervalMinutes` | 1–1440；两时段跨午夜展开后不得重叠（端点相接合法：06:00-20:00 与 20:00-06:00 相邻合法） |
 | 单槽省略 | 平台自动复制到槽 2（同值槽固件 else-if 分支不会重复触发） |
 
 **增补规则（超出 spec §4 字面，DeviceHub 侧 fail-fast）**：`runMode=0` 且携带非空 `slots` → `422 PAYLOAD_INVALID`。理由：固件 runMode=0 分支完全忽略 slots，平台若静默吞掉该字段，用户会拿到"半生效假成功"；宁可拒绝也不无声丢弃。

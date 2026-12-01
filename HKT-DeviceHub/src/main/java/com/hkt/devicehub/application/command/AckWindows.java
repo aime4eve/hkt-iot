@@ -69,7 +69,7 @@ final class AckWindows {
     /**
      * Parses {@code idleReportIntervalMinutes} from the payload canonical
      * JSON into seconds. Anything not a trustworthy platform-valid value
-     * (unparseable JSON, missing field, out of the 10–1440 platform range —
+     * (unparseable JSON, missing field, out of the 1–1440 platform range —
      * create() validated it, so a deviation means data drift) yields empty:
      * the row is skipped instead of guessing.
      */

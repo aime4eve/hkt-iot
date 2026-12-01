@@ -88,6 +88,11 @@ public class DeviceProvisioningService {
                 deviceHubProperties.defaultIntervalSeconds(device.getDeviceType()));
         if (command.capabilities() != null) {
             device.setCapabilities(writeCapabilities(command.capabilities()));
+        } else if (device.getCapabilities() == null || "{}".equals(device.getCapabilities())) {
+            // 2026-12-01 ruling: every device is downlink-capable by default.
+            // Nacos-managed per-deviceType map, TRACKER carries the phase-1
+            // command whitelist; a caller-supplied segment always wins.
+            device.setCapabilities(deviceHubProperties.defaultCapabilities(device.getDeviceType()));
         }
 
         try {

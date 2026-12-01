@@ -10,9 +10,10 @@ import java.util.List;
  * unrepresentable; violations throw {@link IllegalArgumentException} (ticket
  * 4 later wraps it as the {@code PAYLOAD_INVALID} error code).
  * <p>
- * Platform narrowing vs firmware (spec section 8): the firmware accepts
- * intervals 1–1440 minutes but the platform only exposes 10–1440 — below
- * 10 min the battery-life promise is void, so we reject before encoding.
+ * Interval bounds (2026-12-01 user ruling): the platform previously narrowed
+ * the firmware's 1–1440 minutes to 10–1440 for battery-life reasons; the
+ * floor is now lifted to the firmware range — 1–1440 minutes, hardware
+ * confirmed to support 1-minute reporting.
  * <p>
  * runMode=0 with a non-empty {@code slots} list is rejected outright
  * (platform-side rule supplementing the ticket-2 contract, to be recorded in
@@ -27,7 +28,7 @@ public record ReportConfigPayload(int runMode, int idleReportIntervalMinutes, Li
     private static final int RUN_MODE_SCHEDULED = 1;
 
     /** Platform-narrowed interval bounds; firmware accepts 1–1440 (spec section 8). */
-    static final int MIN_INTERVAL_MINUTES = 10;
+    static final int MIN_INTERVAL_MINUTES = 1;
     static final int MAX_INTERVAL_MINUTES = 1440;
 
     private static final int MINUTES_PER_DAY = 1440;

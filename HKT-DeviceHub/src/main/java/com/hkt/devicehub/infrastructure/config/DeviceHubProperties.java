@@ -42,6 +42,29 @@ public class DeviceHubProperties {
         return 3600;
     }
 
+    /**
+     * Default capabilities JSON per deviceType, applied by provisioning when
+     * the register request carries none (2026-12-01 ruling: every device is
+     * downlink-capable by default; Nacos-managed, override per type).
+     * TRACKER ships the full downlink segment incl. the phase-1 commands;
+     * other types get the downlink segment without a commands whitelist
+     * (the console still gates per available command types).
+     */
+    private Map<String, String> defaultCapabilities = new LinkedHashMap<>(Map.of(
+            "TRACKER", "{\"downlink\":true,\"deviceClass\":\"A\",\"fPort\":10,"
+                    + "\"commands\":[\"setTimeSync\",\"setReportConfig\"]}"));
+
+    private static final String DEFAULT_CAPABILITIES_FALLBACK =
+            "{\"downlink\":true,\"deviceClass\":\"A\"}";
+
+    public String defaultCapabilities(String deviceType) {
+        if (deviceType != null) {
+            String caps = defaultCapabilities.get(deviceType.toUpperCase(java.util.Locale.ROOT));
+            if (caps != null && !caps.isBlank()) return caps;
+        }
+        return DEFAULT_CAPABILITIES_FALLBACK;
+    }
+
     @Getter
     @Setter
     public static class ProfileRef {

@@ -242,10 +242,10 @@ class CommandServiceTest {
         // unmappable payload shape (malformed bodies are a REST-layer concern)
         CommandException malformed = assertThrows(CommandException.class, () ->
                 service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig", mapper.readTree("[]"), true, null, null));
-        // schema violation: idle below the 10-minute platform floor
+        // schema violation: idle above the platform cap
         CommandException schema = assertThrows(CommandException.class, () ->
                 service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig",
-                        mapper.readTree("{\"runMode\":0,\"idleReportIntervalMinutes\":5}"), true, null, null));
+                        mapper.readTree("{\"runMode\":0,\"idleReportIntervalMinutes\":1441}"), true, null, null));
         // platform supplement: runMode=0 must not carry slots
         CommandException slotsOnIdle = assertThrows(CommandException.class, () ->
                 service.create(DEVICE_ID, "LIVESTOCK", "setReportConfig",
