@@ -99,3 +99,191 @@ V-45（假设备 UNACKED）：见 §四（运行中回填）。
 1. RPC GET 响应形状：指令假设 `request.method/params`，实测为 `request.body.method` + params 被规则链改写为 OC 线格式（M0 §5.3 预言）——按真实形状修正脚本断言。
 2. V-12 断言口径：列表端点跨项目 deviceId 的正确行为=200 空列表（SQL 过滤，非 404 泄露），404 同文断言作用于详情端点——按 spec §4 守卫语义修正脚本。
 3. 其余全按指令执行；指令与代码冲突处以代码+spec 为准的判定未触发。
+
+
+---
+
+## 七、工单A：台账「下发命令」+ 操作者留痕（V10）dev 验证（MR !10）
+
+> 依据：2026-11-23 提示词「工单A」+ [`console-command-send-design.md`](console-command-send-design.md)（原型为视觉与交互保真正本）。执行：zcode。
+> 分支 `feat/console-command-send`：`e45d1b87`（commit 0：对账 toast 既有改动）→ `7f84508d`（设计稿与原型入库）→ `6709587a`（后端：V10 + 实体 + 透传 + 单测 + 契约）→ `bf94ff45`（控制台）→ `97756d64`（验证脚本）→ `4eb3dd10`（并入 main，解 `.gitignore` 冲突）及其后的证据/文档提交。
+> 时间线：2026-11-23 17:24 部署 dev，当日完成迁移核对；会话中断后 2026-12-01 09:24 续作，完成其余验证。**dev 应用容器自 11-23 17:25 起一直是本分支构建，期间未重新部署**。
+> 证据目录 [`verification/20261123-console-send/`](verification/20261123-console-send/)：根目录 = 部署核对（11-23）；`migration-1201/`、`rest-1201/`、`smoke-1201/`、`realtime-1201/` = 12-01 各组。驱动脚本 [`scripts/verify/console_send_20261123.py`](../../scripts/verify/console_send_20261123.py)。
+
+**结论：69 项检查 = 68 PASS / 0 FAIL / 1 BLOCKED。** 唯一的阻塞项是提示词指定的真机设备 57 离线（见 7.6）。真机只动了设备 56（2 帧下行），已恢复 runMode=0 / idle=30 并由 TB 回读帧证实。
+
+### 7.1 构建与单测（实际执行）
+
+`cd HKT-DeviceHub && ./mvnw -q -B verify`，对合并 main 后的分支尖端 `4eb3dd10`：退出码 0，**361 用例 / 0 失败 / 0 错误 / 0 跳过**（30 个测试类）。基线 347（提示词写的 342 是 ACK 修复 MR !7 之前的数），本工单新增 14：`CommandServiceTest` +7（缺头→null、去控制字符、截断到 64、不切代理对、落库时机、入队失败仍保留签发人、取消不覆盖签发人），新 `CommandControllerTest` 7（MockMvc：请求头原样透传给服务、列表/详情回显 `operator`、202 响应体不变）。合并前在 11-23 对同一份 Java 源码跑过两次全量，结果相同（均为 361 / 0）。
+
+### 7.2 结果总表
+
+| 组 | 内容 | 结果 |
+|---|---|---|
+| 部署与迁移核对（11-23） | 部署前基线、V10 应用、列结构、存量行不受影响、启动日志、健康检查 | **6/6 PASS** |
+| 全新库迁移（12-01） | 空 schema 上 V1→V10 共 10 个版本、列注释逐字一致、一次性容器与临时 schema 清理 | **4/4 PASS** |
+| 接口契约（12-01） | swagger 字段与请求头、错误码表不变、越权 404 同文、设备 58 失败路径、规范化、取消不覆盖签发人 | **10/10 PASS** |
+| 界面走查（12-01，Playwright） | 行按钮与置灰原因、弹窗默认值、简单/高级模式校验、时间同步预览、1440/390 无溢出、抽屉卡片、监管页操作者列、提交→徽标→轮询→已确认、四个停止条件、登记操作者路径 | **33/33 PASS** |
+| 真机端到端（12-01） | 设备 57 可用性 → **BLOCKED**；设备 56 上 idle=20 → 已确认 → 回写 1200 → 恢复 30 → 已确认 → 回写 1800 → 回读 | **15 PASS / 1 BLOCKED** |
+
+界面走查里的命令接口全部由浏览器端假响应接管（`page.route`），**没有一条命令进入真实队列**；只有「真机端到端」一组发了真实下行。
+
+### 7.3 真机时间线（设备 56，0095690600028590；全部经控制台操作）
+
+| 时刻（CST） | 事件 | 证据 |
+|---|---|---|
+| 09:51:45 | 台账行「下发命令」→ 弹窗填 20 分钟 → 提交，命令 **#283** 获 202；toast「已下发：命令 #283 · 排队中」，行徽标「排队中」；请求头 `X-Operator` 带操作者 | `realtime-1201/V-A1.1-submitted.png`、`V-A1.3-command.json` |
+| ≈09:51:47 | 抽屉「下发记录」卡片出现「上报间隔 20 分钟 · 排队中 · zcode验收甲」 | `V-A1.2-drawer-card.png` |
+| 09:51:57 | DeviceHub 标记 SENT（帧已交给网关，设备尚未开窗） | `V-A1.3-command.json` |
+| 09:53:17 | 设备按 30 分钟节奏在约 09:53:13 上行开窗，随后回 7 字节确认帧，AckMatcher 命中 → #283 **ACKED**；期望间隔回写 **1200s** | `V-A1.6-dev-ack-log.text` |
+| 09:53:22 | 抽屉头部「下发命令」→ 30 分钟 → 提交，恢复命令 **#284** 获 202 | `V-A2.1-command.json`、`V-A1.5-drawer-restoring.png` |
+| 09:53:43 | 设备即时上报，帧尾回读 runMode=0、**idle=20**——设备确实采用了新配置 | `V-A2.4-tb-readbacks.json` |
+| 09:53:47 | #284 **ACKED**（创建后 25 秒即恢复完成）；期望间隔回写 **1800s**；控制台靠自己的 15 秒轮询跟到「已确认」（卡片 + 行徽标） | `V-A2.2-drawer-restored.png` |
+| 09:54:01 | 命令监管页：操作者列两行均显示「zcode验收甲」，详情弹层有「operator（签发人…）」行 | `V-A2.3-commands-operator.png` |
+| 09:54:13 | 设备再次上报，帧尾回读 runMode=0、双时段全零、**idle=30**——恢复得到设备侧证实 | `V-A2.7-restore-readback.json` |
+
+### 7.4 检查项明细（由各组 `state.json` 生成）
+
+**部署与迁移核对（2026-11-23）** — PASS=6 FAIL=0 BLOCKED=0（证据目录 `20261123-console-send/`）
+
+| 编号 | 期望 | 实际（摘要） | 结论 |
+|---|---|---|---|
+| V-D0 | 部署前基线：V1–V9 已应用、无 V10；设备 56/57 期望间隔 1800 且无在途命令；当前分钟不在两台设备开窗 ±2 分钟内 | {'deviceCommands': '83\|278', 'history': ['8\|true', '9\|true'], 'device57': [1800, '2026-11-23T08:49:47.101Z'], 'device56': [1800, '2026-11-23T08:51:… | PASS |
+| V-D1 | dev 公共库：Flyway 历史含 V10 且 success，V1–V9 原样 | ['1\|true', '2\|true', '3\|true', '4\|true', '5\|true', '6\|true', '7\|true', '8\|true', '9\|true', '10\|true'] | PASS |
+| V-D2 | dev 公共库：device_commands.operator VARCHAR(64) NULL | operator\|character varying\|64\|YES | PASS |
+| V-D3 | dev 公共库：迁移只加列，存量行 operator 全为 NULL、行数与最大号未变 | {'total': '83', 'operatorNull': '83', 'maxId': '278'} | PASS |
+| V-D4 | 启动后应用日志无 ERROR / 异常（Nacos 客户端噪声除外） | 0 | PASS |
+| V-D5 | /actuator/health = UP | 200 {"status":"UP","groups":["liveness","readiness"]} | PASS |
+
+
+**全新库迁移（2026-12-01）** — PASS=4 FAIL=0 BLOCKED=0（证据目录 `20261123-console-send/migration-1201/`）
+
+| 编号 | 期望 | 实际（摘要） | 结论 |
+|---|---|---|---|
+| V-F0 | dev 镜像已识别（一次性容器用它跑迁移） | devicehub-app | PASS |
+| V-F1 | 全新 schema：Flyway V1→V10 共 10 个版本全部 success | {'applied': 10, 'versions': ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']} | PASS |
+| V-F2 | V10：operator VARCHAR(64) NULL + 列注释（与提示词 A.1 逐字一致） | {'column': 'operator\|character varying\|64\|YES', 'comment': 'operator = X-Operator header at creation (auditable issuer); cancel operator not record… | PASS |
+| V-F3 | 一次性容器与临时 schema 已清理；dev 公共 schema 的迁移历史未变 | {'publicHistoryBefore': '10', 'publicHistoryAfter': '10', 'schemaLeft': '0', 'containerLeft': ''} | PASS |
+
+
+**接口契约（2026-12-01）** — PASS=10 FAIL=0 BLOCKED=0（证据目录 `20261123-console-send/rest-1201/`）
+
+| 编号 | 期望 | 实际（摘要） | 结论 |
+|---|---|---|---|
+| V-A0a | swagger：列表/详情响应 schema 含 operator 字段 | {'CommandDetailResponse': True, 'CommandListItemResponse': True} | PASS |
+| V-A0b | swagger：create 与 cancel 都声明可选请求头 X-Operator（in=header, required=false） | {'create': [{'name': 'X-Operator', 'in': 'header', 'required': False, 'schema': {'type': 'string'}}], 'cancel': [{'name': 'X-Operator', 'in': 'header'… | PASS |
+| V-A0c | 错误码表不变（契约 §3）：拒绝类错误在携带 X-Operator 时仍返回原 code 与 HTTP 映射 | {'PAYLOAD_INVALID': (422, 'PAYLOAD_INVALID'), 'COMMAND_NOT_SUPPORTED': (422, 'COMMAND_NOT_SUPPORTED'), 'MISSING_PROJECT_HEADER': (400, 'MISSING_PROJEC… | PASS |
+| V-A3.1 | 越权：PARKING 头打 LIVESTOCK 设备 → 与「设备不存在」逐字相同的 404 | {'parking': {'status': 404, 'body': {'error': 'Not Found', 'status': 404, 'code': 'DEVICE_NOT_FOUND', 'message': 'resource not found or not accessible… | PASS |
+| V-A3.2 | 缺 X-Project → 400 MISSING_PROJECT_HEADER | {'status': 400, 'code': 'MISSING_PROJECT_HEADER'} | PASS |
+| V-A3.3 | 设备 58 失败路径（TB 绑定为不存在的 UUID）：503 COMMAND_QUEUE_UNAVAILABLE + 行 FAILED + 操作者落库 | {'status': 503, 'code': 'COMMAND_QUEUE_UNAVAILABLE', 'rowStatus': 'FAILED', 'operator': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2', 'failureReason': 'TbHttpEx… | PASS |
+| V-A3.4 | 超长截断到 64；首尾空白与制表符被清理 | {'len': 64, 'head': 'xxxxxx', 'ctrl': 'ops-7f'} | PASS |
+| V-A3.5 | 未带 X-Operator → 行 operator 为 null（不写空串） | {'hasField': True, 'operator': None} | PASS |
+| V-A3.6 | 详情回显 operator；跨项目读详情 404；跨项目列表不泄露（200 空列表） | {'detailStatus': 200, 'detailOperator': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2', 'crossStatus': 404, 'leakTotal': 0} | PASS |
+| V-A3.7 | cancel 带 X-Operator 打终态行 → 409 COMMAND_TERMINAL；操作者列保持签发人（取消者不落库） | {'cancelStatus': 409, 'code': 'COMMAND_TERMINAL', 'operatorAfter': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2'} | PASS |
+
+
+**界面走查（2026-12-01）** — PASS=33 FAIL=0 BLOCKED=0（证据目录 `20261123-console-send/smoke-1201/`）
+
+| 编号 | 期望 | 实际（摘要） | 结论 |
+|---|---|---|---|
+| V-A4.1a | 设备 57 行「下发命令」可用（唯一实心按钮） | {'disabled': False, 'title': '下发下行命令（设置上报间隔 / 时间同步）'} | PASS |
+| V-A4.1b | 非 ACTIVE 行按钮置灰并提示「设备未处于正常状态」 | {'disabled': True, 'title': '设备未处于正常状态'} | PASS |
+| V-A4.1c | ACTIVE 且未绑定 TB 的行：置灰并提示「设备未绑定 ThingsBoard，无法下行」；状态与未绑定同时成立时状态原因优先 | {'activeUnbound': {'disabled': True, 'title': '设备未绑定 ThingsBoard，无法下行'}, 'decommissionedUnbound': {'disabled': True, 'title': '设备未处于正常状态'}} | PASS |
+| V-A4.2 | 弹窗标题 / 设备现状条 / Class A 等待说明 / 默认值（当前周期、替换在途、24h、高级模式收起） | {'title': '下发命令 · 00956906000fb9e3', 'ctx': '设备现状\n当前上报周期（期望间隔）30 分钟 · 最近一帧 11-27 10:37\n何时送达\nClass A 设备：命令在设备下一次上报后下发，最长约等一个上报周期', 'idle': '30', 'tt… | PASS |
+| V-A4.3a | 5 / 1441 / 10.5 报错（与后端 10–1440 整数规则一致） | {'5': '上报间隔须为 10–1440 的整数分钟', '1441': '上报间隔须为 10–1440 的整数分钟', '10.5': '上报间隔须为 10–1440 的整数分钟'} | PASS |
+| V-A4.3b | 30 分钟：预览「每天 48 帧」、无报错 | {'preview': '固定间隔：每天 48 帧', 'err': ''} | PASS |
+| V-A4.3c | 15 分钟：预览 96 帧 + 电池警示 | {'preview': '固定间隔：每天 96 帧 · 比出厂默认（30 分钟）更密，将缩短电池寿命', 'err': ''} | PASS |
+| V-A4.3d | 快捷值 20 一键填入 | 20 | PASS |
+| V-A4.3e | 底部 payload 预览（runMode=0 不带 slots） | {"command":"setReportConfig","payload":{"runMode":0,"idleReportIntervalMinutes":30},"supersede":true,"ttlSeconds":86400} | PASS |
+| V-A4.3f | 有效期切换 7 天 → ttlSeconds 604800 | {"command":"setReportConfig","payload":{"runMode":0,"idleReportIntervalMinutes":30},"supersede":true,"ttlSeconds":604800} | PASS |
+| V-A4.4a | 高级模式默认预览：08:00–18:00 每 10 分钟上报、其余时间每 30 分钟上报、每天约 88 帧（10h×6 + 14h×2） | {'preview': '08:00–18:00 每 10 分钟上报，其余时间每 30 分钟上报 · 每天约 88 帧 · 比出厂默认（30 分钟）更密，将缩短电池寿命', 'err': ''} | PASS |
+| V-A4.4b | 高级模式校验：start==end / 重叠 / 跨午夜重叠 / 跨午夜相邻通过 / 时段 2 半填 / 空闲间隔越界 | {'same': '时段 1 的开始与结束不能相同', 'overlap': '两个时段不能重叠', 'wrapOverlap': '两个时段不能重叠', 'wrapOk': '', 'partial': '请填写时段 2 的开始与结束时间', 'free': '空闲时段间隔须为 10–1440 的… | PASS |
+| V-A4.4c | 高级模式 payload（runMode=1 + 两时段 + 空闲间隔；字段序同后端规范化回显） | {'command': 'setReportConfig', 'payload': {'runMode': 1, 'idleReportIntervalMinutes': 30, 'slots': [{'start': '22:00', 'end': '06:00', 'intervalMinute… | PASS |
+| V-A4.4d | 「实验性」标注文案 | {'badge': '实验性', 'note': '实验性（真机已验证调度生效，采用与否以回读为准）'} | PASS |
+| V-A4.5 | 关闭「替换在途同类命令」时提示在途命令 | {'supersedeOn': '', 'supersedeOff': '该设备已有 1 条在途命令（#999001 排队中），新命令将排在其后'} | PASS |
+| V-A4.6 | 时间同步只读 + 当前时间预览（UTC+8、逐秒走动）、payload 为 {} | {'now': '2026-12-01 09:51:18', 'later': '2026-12-01 09:51:19', 'skewSec': 0.0, 'payload': {}} | PASS |
+| V-A4.7 | 弹窗与页面无横向溢出（1440 / 390 视口） | {'1440': {'doc': 0, 'modal': 0}, '390': {'doc': 0, 'modal': 0}} | PASS |
+| V-A4.7b | 台账页 390 视口无页面级横向溢出（表格自身横向滚动） | 0 | PASS |
+| V-A4.8a | 抽屉头部「下发命令」按钮可用 | {'count': 1, 'disabled': False} | PASS |
+| V-A4.8b | 下发记录卡片：间隔标签已补全、状态徽标、操作者名（percent-encoded 值解码显示） | {'label': '上报间隔 30 分钟', 'badge': '排队中', 'operator': 'zcode验收甲'} | PASS |
+| V-A4.8c | 记录行点击展开详情（payload 回显 / tbRpcId / 签发人） | PAYLOAD（校验后规范化 JSON 回显） \| { \|   "runMode": 0, \|   "idleReportIntervalMinutes": 30 \| } \| 标识与追踪 \| tbRpcId（TB persistent RPC） \| 00000000-0000-0000… | PASS |
+| V-A4.8d | 非 ACTIVE 设备：抽屉头部按钮同样置灰并提示原因 | {'disabled': True, 'title': '设备未处于正常状态'} | PASS |
+| V-A4.9 | 命令监管列表有「操作者」窄列（审计号之后、操作之前） | {'heads': ['命令号', '设备 EUI', '命令', '状态', '创建时间', '投递 / 确认', '审计号', '操作者', '操作'], 'operatorColumnSample': ['—', 'ops-7f', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | PASS |
+| V-A4.9b | 详情弹层含操作者行 | PAYLOAD（校验后规范化 JSON 回显） \| {} \| 标识与追踪 \| tbRpcId（TB persistent RPC） \| — \| correlationId（下行帧 seq 审计号） \| 3 \| operator（签发人，创建时的 X-Operator） \| — \| … | PASS |
+| V-A4.10a | 提交 202 → toast（命令号+状态）→ 行徽标「排队中」→ 请求头带 X-Operator | {'status': 202, 'toast': '已下发：命令 #999001 · 排队中', 'badge': ['排队中'], 'xOperator': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2', 'requestBody': {'command': 'setRep… | PASS |
+| V-A4.10b | 只为在途设备轮询：17s 内恰好 1 次命令详情请求（约 15s 一轮） | {'before': 1, 'after': 2} | PASS |
+| V-A4.10c | 设备回执 → toast「已确认」+ 行徽标「已确认」 | {'toast': '命令 #999001（设置上报间隔） 已确认：设备已回执收到帧，是否采用以下一帧回读为准', 'badge': ['已确认']} | PASS |
+| V-A4.11a | 关抽屉即停 | {'pollsBeforeClose': 1, 'pollsIn33sAfter': 0, 'badge': []} | PASS |
+| V-A4.11b | 切页即停（切到命令监管） | {'pollsBeforeSwitch': 1, 'pollsIn33sAfter': 0, 'badgeAfterReturn': []} | PASS |
+| V-A4.11c | 标签页隐藏即停 | {'pollsBeforeHide': 1, 'pollsIn33sAfter': 0, 'badge': []} | PASS |
+| V-A4.11d | 单设备 60 分钟上限 | {'pollsBeforeSkew': 1, 'pollsIn33sAfter': 0, 'badge': []} | PASS |
+| V-A4.12 | 全程浏览器控制台 0 报错、0 未捕获异常 | [] | PASS |
+| V-A4.13 | 未登记操作者时点「下发命令」先登记，保存后进入弹窗并写入本机 | {'prompt': '登记操作者', 'stored': 'zcode验收甲', 'errors': []} | PASS |
+
+
+**真机端到端（2026-12-01，设备 56）** — PASS=15 FAIL=0 BLOCKED=1（证据目录 `20261123-console-send/realtime-1201/`）
+
+| 编号 | 期望 | 实际（摘要） | 结论 |
+|---|---|---|---|
+| V-A1.0b | 提示词指定的设备 57 可用于真机验证（近 2 个周期内有上行、NS 在线） | {'expectedInterval': 1800, 'lastFrameAt': '2026-11-27T02:37:10.303Z', 'nsOnline': False, 'nsVerdict': 'PASS', 'checkedAt': '2026-12-01T09:51:42', 'sil… | BLOCKED |
+| V-A1.0 | 前置：设备 56 期望间隔 1800s 且无在途命令 | {'expectedInterval': 1800, 'lastFrameAt': '2026-12-01T01:23:13.529Z', 'inFlight': []} | PASS |
+| V-A1.1 | 控制台提交 idle=20 → 202 + toast + 行徽标「排队中」，请求头带 X-Operator | {'status': 202, 'commandId': 283, 'tbStatus': 'PENDING', 'toast': '已下发：命令 #283 · 排队中', 'badge': ['排队中'], 'xOperator': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B… | PASS |
+| V-A1.2 | 抽屉「下发记录」卡片出现该条（命令标签 + 操作者名） | {'label': '上报间隔 20 分钟', 'operator': 'zcode验收甲', 'badge': '排队中'} | PASS |
+| V-A1.3 | 窗口后命令 ACKED（dev 日志 [AckMatcher] … ACKED） | {'status': 'ACKED', 'sentAt': '2026-12-01T01:51:57.848894Z', 'ackedAt': '2026-12-01T01:53:17.385Z', 'failureReason': None} | PASS |
+| V-A1.4 | ACKED 后设备期望间隔回写 1200s（= idle 20 分钟 × 60） | 1200 | PASS |
+| V-A2.0 | 控制台（抽屉头部按钮）提交恢复 idle=30 → 202 | {'status': 202, 'commandId': 284, 'requestBody': {'command': 'setReportConfig', 'payload': {'runMode': 0, 'idleReportIntervalMinutes': 30}, 'supersede… | PASS |
+| V-A1.5 | 卡片：恢复命令排队中，前一条已显示「已确认」 | {'restore': '排队中', 'previous': '已确认'} | PASS |
+| V-A2.1 | 恢复命令 ACKED；GET /devices/56 expectedReportIntervalSeconds = 1800 | {'commandId': 284, 'status': 'ACKED', 'ackedAt': '2026-12-01T01:53:47.583Z', 'expectedInterval': 1800} | PASS |
+| V-A2.2 | 控制台自行跟到「已确认」：下发记录卡片 + 台账行徽标 | {'card': '已确认', 'rowBadge': ['已确认']} | PASS |
+| V-A2.3 | 操作者名三处可见：下发记录卡片（V-A1.2）+ 命令监管列表列 + 详情弹窗；REST 列表/详情回显 operator | {'listColumn': ['zcode验收甲', 'zcode验收甲'], 'detailHasOperator': True, 'restDetail': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2', 'restList': ['zcode%E9%AA%8C%E6%… | PASS |
+| V-A2.5 | 浏览器全程 0 报错、0 未捕获异常 | [] | PASS |
+| V-A2.4 | TB 回读帧：V-A1 ACK 之后的上报帧尾 0x39 快照为 runMode=0 / idle=20（设备确实采用） | [(1796090023722, 0, 20)] | PASS |
+| V-A2.7 | 收尾：设备 56 = runMode=0 / idle=30（期望间隔 1800 且最新 0x39 回读帧 idle=30） | {'expectedInterval': 1800, 'restoreCommandStatus': 'not needed', 'newestReadback': (1796090053550, {'runMode': 0, 'slot1': {'interval': 0, 'start': '0… | PASS |
+| V-A2.8 | 另一台真机（设备 57，本轮未下发）期望间隔仍为 1800 | 1800 | PASS |
+| V-A2.6 | 设备 56 下行帧数 ≤ 12（本轮） | 2 | PASS |
+### 7.5 新发现的缺陷（不在本工单改动范围内，未修）
+
+**N-A1 · Reaper 期望间隔对账在同一设备有多条取值不同的已确认间隔命令时，每轮来回改写设备列。** 证据 `realtime-1201/N-A1-reconcile-thrash.json`、`V-A1.6-dev-ack-log.text`。
+
+- **现象**：#283（20 分钟）与 #284（30 分钟）都确认后，dev 日志每 30 秒出现一对 `reconciled to 1200s (command 283)` → `reconciled to 1800s (command 284)`。36 秒内 650 次读 `GET /api/v1/devices/56`，有 1 次读到 1200，49 毫秒后恢复 1800。
+- **位置与来源**：`application/command/CommandReaper.java` 的 `reconcileExpectedIntervals()`，由 !4 评审修复提交 `f483186c`（B2）引入；**本分支相对基线对该文件零改动**。
+- **根因**：对账取出全部已确认的 `setReportConfig` 行（查询无排序），逐条与设备列比对、不同即改写。同一设备两条取值不同的已确认命令 ⇒ 每轮先写成 A 再写成 B。
+- **为何现在才出现**：此前每台设备上的已确认间隔命令取值都相同（设备 57 历史行都是 30 分钟），缺陷处于潜伏状态；本次是第一次在同一设备上先后确认两个不同的值。
+- **影响**：`registered_devices.expected_report_interval_seconds` 是「当前间隔」的权威源（spec §5.5）。每轮结束停在哪个值取决于数据库返回顺序，而这个顺序没有保证；若新行先返回，旧值会占据整轮。台账「下发命令」每改一次间隔就多一条已确认命令，即这项新功能是它的常规触发入口。对静默监控无影响（阈值有 6 小时下限）。
+- **建议修法**：每台设备只与**最新**一条已确认间隔命令对账（按命令号或确认时间取最大），并补一条「两条取值不同的已确认行只比对最新一条、设备列已一致时不写」的单测。
+- **处置**：未并入 MR !10（超出提示词范围，且改的是 Reaper 语义），已向用户报告待裁决：并入 !10 / 单独缺陷合并请求 / 归入工单B（工单B 本来就要改 Reaper）。
+
+### 7.6 阻塞与未验证项
+
+- **V-A1.0b BLOCKED — 设备 57 离线**：最后一帧 2026-11-27 10:37，静默 95.2 小时；接入预检显示 NS 侧 `nsOnline=false`（设备 56 为 `true`）。在它上面下发得不到接收窗口，只会变成「未确认」，因此 V-A1/V-A2 改在设备 56 上执行。证据 `realtime-1201/V-A1.0b-device57-state.json`。
+- **两项为模拟检查**：标签页隐藏（无头浏览器无法真实切后台，改为覆盖 `document.hidden` 并派发事件）、单设备 60 分钟上限（时钟前移 61 分钟，未真实等待）。
+- **ThingsBoard 登录接口抖动**：同一组凭据成片地返回 200 与 401，原因未查明；DeviceHub 自己的 ThingsBoard 通道 24 小时内 0 次认证失败，不受影响。回读取证靠「本机 + dev 主机」两条通道轮流重试取得。
+- **两枚错误码未在 dev 触发**：`COMMAND_ALREADY_DELIVERED`（需要已投递行）、`DEVICE_NOT_DOWNLINK_CAPABLE`（需要未绑定 TB 的设备），由单测覆盖；其余 6 枚在 dev 实测了 code 与 HTTP 映射。
+- **高级模式（双时段）未在真机下发**：只验证了表单校验与 payload 构造；设备端生效性依赖 F1 判决实验的结论，UI 按提示词标注「实验性」。
+- **用户验收清单尚未执行**：合并门禁等用户 `/approve` + `/tested`。
+
+### 7.7 下行帧清单
+
+| 设备 | 帧数 | 明细 |
+|---|---|---|
+| 56（0095690600028590） | 2 | #283 setReportConfig idle=20（ACKED 09:53:17）；#284 setReportConfig idle=30（ACKED 09:53:47） |
+| 57（00956906000fb9e3） | 0 | 离线，未下发；期望间隔列保持 1800 |
+| 58（TESTTRACKER00000001，假设备） | 0 | 4 次创建都在 TB 侧 404 失败（行记为 FAILED），不产生下行帧 |
+| 合计 | **2**（每台上限 12 ✓） | 收尾：设备 56 runMode=0、idle=30（回读帧 09:54:13 证实）；无在途命令 |
+
+### 7.8 与设计稿 / 提示词的偏离
+
+1. **真机设备**：提示词指定设备 57；57 离线，改在设备 56 上执行（见 7.6）。
+2. **轮询端点**：设计稿 §4 写 `GET /commands?deviceId=&status=PENDING,SENT&limit=1`；实现按**具体命令号**查详情。同设备有多条在途命令（例如业务侧下发）时，列表端点会把别人的命令当成自己的，详情端点精确到本条且少一次请求。
+3. **轮询停止语义**：设计稿写「暂停」，提示词写「即停」；按提示词实现为停止并移除行徽标（冻结的徽标会误导）。终态徽标滞留 60 秒后移除——「短暂显示」的具体时长提示词未给，60 秒是实现取值。
+4. **高级模式文案**：设计稿写「双时段调度尚未完成真机验证…」，按提示词用「实验性（真机已验证调度生效，采用与否以回读为准）」。**设计稿文档本身未改**，仍写着旧文案和「待用户确认后编码」，建议由设计稿作者回写。
+5. **帧数示例**：设计稿 §3.1 示例「每天约 84 帧」；按其原型的公式实算是 88（10h×6 + 14h×2）。以公式为准。
+6. **快捷值**：设计稿与原型为 10/15/30/60/120/240/480，按提示词改为 10/20/30/60。
+7. **设备现状条**：提示词列「当前 idle、期望间隔、最近一帧」；DeviceHub 设备详情只有期望间隔一个值（不暴露 runMode 与时段），显示为「当前上报周期（期望间隔）」+ 最近一帧。
+8. **操作者取值**：控制台沿用既有约定发 percent-encoded 的 `X-Operator`，后端按提示词原样存储、不解码；因此 64 的上限按编码后的字符计，中文名超过 7 个字会被截断。控制台显示时解码。其他客户端直接发原始 ASCII 则原样存取。
+9. **置灰样本**：dev 台账里没有「正常且未绑定 TB」的真实行（未绑定的行都是非正常状态），这一置灰原因用拦截列表响应注入的假行验证，没有改 dev 数据。
+10. **`cancel` 的请求头**：按提示词只读不落库；实现为写一条经过规范化的 INFO 日志（原始请求头直接进日志有伪造日志行的风险）。
+11. **证据目录**：提示词指定 `verification/20261123-console-send/`；12-01 的各组放在它的子目录里，根目录保留 11-23 的部署核对。
+12. **提交 `85ee78bb` 不是本会话所作**：12-01 09:09 由他人提交、推送并创建了 MR !10。它除了收录本次的证据和脚本修正，还带入了别的会话遗留的未跟踪证据文件（`20261122-172550/`、`20261122-172605/`、`20261123-e2e/V-*.json`）以及 `.gitignore`、`HKT-BLETools/.gitignore` 的忽略项，超出提示词「只改 `HKT-DeviceHub/` 下文件 + 根追溯矩阵」的范围。因已在远端，本会话没有改写历史，是否拆出请裁决。
+13. **开窗时刻**：提示词给的是设备 56 ≈ :21/:51；12-01 实测设备 56 在 :23/:53。
+14. **台账「上报周期」列的刷新时机**：该列随页面既有的 30 秒刷新更新（设计稿 §4 即如此）；控制台自己的 15 秒轮询只驱动命令徽标与下发记录卡片。
