@@ -1,0 +1,21 @@
+{
+ "restoreCommand": null,
+ "expectedInterval": 1800,
+ "newestReadback": [
+  1796090053550,
+  {
+   "runMode": 0,
+   "slot1": {
+    "interval": 0,
+    "start": "00:00",
+    "end": "00:00"
+   },
+   "slot2": {
+    "interval": 0,
+    "start": "00:00",
+    "end": "00:00"
+   },
+   "idleMinutes": 30
+  }
+ ]
+}

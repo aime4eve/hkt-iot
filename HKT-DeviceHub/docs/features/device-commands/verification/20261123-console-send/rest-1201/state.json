@@ -1,0 +1,88 @@
+{
+ "checks": [
+  {
+   "id": "V-A0a",
+   "expected": "swagger：列表/详情响应 schema 含 operator 字段",
+   "actual": "{'CommandDetailResponse': True, 'CommandListItemResponse': True}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A0b",
+   "expected": "swagger：create 与 cancel 都声明可选请求头 X-Operator（in=header, required=false）",
+   "actual": "{'create': [{'name': 'X-Operator', 'in': 'header', 'required': False, 'schema': {'type': 'string'}}], 'cancel': [{'name': 'X-Operator', 'in': 'header', 'required': False, 'schema': {'type': 'string'}}]}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A0c",
+   "expected": "错误码表不变（契约 §3）：拒绝类错误在携带 X-Operator 时仍返回原 code 与 HTTP 映射",
+   "actual": "{'PAYLOAD_INVALID': (422, 'PAYLOAD_INVALID'), 'COMMAND_NOT_SUPPORTED': (422, 'COMMAND_NOT_SUPPORTED'), 'MISSING_PROJECT_HEADER': (400, 'MISSING_PROJECT_HEADER'), 'DEVICE_NOT_FOUND': (404, 'DEVICE_NOT_FOUND')}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": "另 4 枚见 V-A3.3（503）与 V-A3.7（409）；COMMAND_ALREADY_DELIVERED / DEVICE_NOT_DOWNLINK_CAPABLE 需 SENT 行或无 TB 绑定设备，dev 未触发，由单测覆盖"
+  },
+  {
+   "id": "V-A3.1",
+   "expected": "越权：PARKING 头打 LIVESTOCK 设备 → 与「设备不存在」逐字相同的 404",
+   "actual": "{'parking': {'status': 404, 'body': {'error': 'Not Found', 'status': 404, 'code': 'DEVICE_NOT_FOUND', 'message': 'resource not found or not accessible for this project'}}, 'unknownDevice': {'status': 404, 'body': {'error': 'Not Found', 'status': 404, 'code': 'DEVICE_NOT_FOUND', 'message': 'resource not found or not accessible for this project'}}}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A3.2",
+   "expected": "缺 X-Project → 400 MISSING_PROJECT_HEADER",
+   "actual": "{'status': 400, 'code': 'MISSING_PROJECT_HEADER'}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A3.3",
+   "expected": "设备 58 失败路径（TB 绑定为不存在的 UUID）：503 COMMAND_QUEUE_UNAVAILABLE + 行 FAILED + 操作者落库",
+   "actual": "{'status': 503, 'code': 'COMMAND_QUEUE_UNAVAILABLE', 'rowStatus': 'FAILED', 'operator': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2', 'failureReason': 'TbHttpException: TB call failed: /api/rpc/oneway/00000000-0000-0000-0000-000000000001 -> 4'}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A3.4",
+   "expected": "超长截断到 64；首尾空白与制表符被清理",
+   "actual": "{'len': 64, 'head': 'xxxxxx', 'ctrl': 'ops-7f'}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A3.5",
+   "expected": "未带 X-Operator → 行 operator 为 null（不写空串）",
+   "actual": "{'hasField': True, 'operator': None}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A3.6",
+   "expected": "详情回显 operator；跨项目读详情 404；跨项目列表不泄露（200 空列表）",
+   "actual": "{'detailStatus': 200, 'detailOperator': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2', 'crossStatus': 404, 'leakTotal': 0}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-A3.7",
+   "expected": "cancel 带 X-Operator 打终态行 → 409 COMMAND_TERMINAL；操作者列保持签发人（取消者不落库）",
+   "actual": "{'cancelStatus': 409, 'code': 'COMMAND_TERMINAL', 'operatorAfter': 'zcode%E9%AA%8C%E6%94%B6%E7%94%B2'}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  }
+ ],
+ "frameBudget": {
+  "57": 0,
+  "56": 0
+ }
+}

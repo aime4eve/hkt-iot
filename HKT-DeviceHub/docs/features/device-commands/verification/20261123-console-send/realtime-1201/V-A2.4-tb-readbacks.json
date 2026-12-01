@@ -1,0 +1,23 @@
+{
+ "acked1": 1796089997385,
+ "acked2": 1796090027583,
+ "readbacks": [
+  [
+   1796090023722,
+   {
+    "runMode": 0,
+    "slot1": {
+     "interval": 0,
+     "start": "00:00",
+     "end": "00:00"
+    },
+    "slot2": {
+     "interval": 0,
+     "start": "00:00",
+     "end": "00:00"
+    },
+    "idleMinutes": 20
+   }
+  ]
+ ]
+}

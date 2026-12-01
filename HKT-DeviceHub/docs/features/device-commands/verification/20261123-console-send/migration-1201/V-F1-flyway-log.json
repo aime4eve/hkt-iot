@@ -1,0 +1,21 @@
+{
+ "logTail": [
+  "2026-12-01T01:49:58.156Z  INFO 1 --- [devicehub] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema \"e2e_fresh_v10\" to version \"9 - seed command caps\"",
+  "2026-12-01T01:49:58.186Z  INFO 1 --- [devicehub] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema \"e2e_fresh_v10\" to version \"10 - device commands operator\"",
+  "2026-12-01T01:49:58.248Z  INFO 1 --- [devicehub] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 10 migrations to schema \"e2e_fresh_v10\", now at version v10 (execution time 00:01.156s)"
+ ],
+ "versions": [
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10"
+ ],
+ "started": true,
+ "stderr": ""
+}

@@ -1,0 +1,48 @@
+{
+ "id": "N-A1",
+ "title": "CommandReaper 期望间隔对账：同一设备存在两条取值不同的已确认 setReportConfig 时，每轮来回改写设备列",
+ "found": "2026-12-01 09:53:58 CST, during work-order A real-device verification on device 56 (commands #283 idle=20 and #284 idle=30, both ACKED)",
+ "where": "HKT-DeviceHub/src/main/java/com/hkt/devicehub/application/command/CommandReaper.java reconcileExpectedIntervals() — introduced by f483186c (MR !4 review B2), NOT part of MR !10's diff",
+ "rootCause": "reconcileExpectedIntervals() loads every ACKED setReportConfig row (findByStatusAndCommand, no ORDER BY) and rewrites the device column whenever it differs from that row's idle value; with two ACKED rows of different values on one device each round writes value A then value B.",
+ "observed": {
+  "devLog": "every 30 s: 'device 56: expected_report_interval_seconds reconciled to 1200s (command 283)' then '... reconciled to 1800s (command 284)' — see V-A1.6-dev-ack-log.txt",
+  "apiSampling": {
+   "window": "36 s",
+   "reads": 650,
+   "readsNot1800": 1,
+   "sequence": [
+    [
+     "09:58:02.993",
+     1800
+    ],
+    [
+     "09:58:30.002",
+     1200
+    ],
+    [
+     "09:58:30.051",
+     1800
+    ]
+   ],
+   "meaning": "the API answers the previous interval for ~50 ms every 30 s"
+  },
+  "rowOrderToday": [
+   [
+    283,
+    0,
+    20,
+    "2026-12-01 01:53:17.385+00"
+   ],
+   [
+    284,
+    0,
+    30,
+    "2026-12-01 01:53:47.583+00"
+   ]
+  ],
+  "dormantBefore": "first occurrence in the container log is 2026-12-01T01:53:58Z: every earlier ACKED setReportConfig row on one device carried the same idle value"
+ },
+ "impact": "registered_devices.expected_report_interval_seconds is the documented authority for 'current interval' (spec §5.5, GET /api/v1/devices/{id}); after any second interval change on a device the column flickers to the previous value each round, and if the unordered query ever returns the newer row first the stale value wins for the whole round. Every ledger '下发命令' interval change adds one ACKED row, i.e. the new console is the normal trigger.",
+ "status": "NOT fixed in MR !10 (out of the prompt's scope; reported for a decision)",
+ "proposedFix": "reconcile only the newest ACKED setReportConfig row per device (max id / latest ackedAt) instead of every row; add a unit test with two ACKED rows of different idle values asserting exactly one comparison against the newest and no write when the column already matches it"
+}

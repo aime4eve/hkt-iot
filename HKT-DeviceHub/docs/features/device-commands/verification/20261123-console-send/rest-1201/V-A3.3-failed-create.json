@@ -1,0 +1,25 @@
+{
+ "status": 503,
+ "body": {
+  "error": "Service Unavailable",
+  "status": 503,
+  "code": "COMMAND_QUEUE_UNAVAILABLE",
+  "message": "command queue unavailable; command 279 recorded as FAILED: TbHttpException: TB call failed: /api/rpc/oneway/00000000-0000-0000-0000-000000000001 -> 404 NOT_FOUND"
+ },
+ "row": {
+  "commandId": 279,
+  "deviceId": 58,
+  "command": "setTimeSync",
+  "status": "FAILED",
+  "tbRpcId": null,
+  "correlationId": "0",
+  "operator": "zcode%E9%AA%8C%E6%94%B6%E7%94%B2",
+  "failureReason": "TbHttpException: TB call failed: /api/rpc/oneway/00000000-0000-0000-0000-000000000001 -> 404 NOT_FOUND",
+  "supersededBy": null,
+  "expectedIntervalAtCreation": 1800,
+  "createdAt": "2026-12-01T01:50:46.618576Z",
+  "updatedAt": "2026-12-01T01:50:46.677752Z",
+  "sentAt": null,
+  "ackedAt": null
+ }
+}

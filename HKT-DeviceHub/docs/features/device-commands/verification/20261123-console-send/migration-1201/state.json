@@ -1,0 +1,40 @@
+{
+ "checks": [
+  {
+   "id": "V-F0",
+   "expected": "dev 镜像已识别（一次性容器用它跑迁移）",
+   "actual": "devicehub-app",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-F1",
+   "expected": "全新 schema：Flyway V1→V10 共 10 个版本全部 success",
+   "actual": "{'applied': 10, 'versions': ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']}",
+   "verdict": "PASS",
+   "evidence": "V-F1-flyway-log.json",
+   "note": ""
+  },
+  {
+   "id": "V-F2",
+   "expected": "V10：operator VARCHAR(64) NULL + 列注释（与提示词 A.1 逐字一致）",
+   "actual": "{'column': 'operator|character varying|64|YES', 'comment': 'operator = X-Operator header at creation (auditable issuer); cancel operator not recorded this phase'}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  },
+  {
+   "id": "V-F3",
+   "expected": "一次性容器与临时 schema 已清理；dev 公共 schema 的迁移历史未变",
+   "actual": "{'publicHistoryBefore': '10', 'publicHistoryAfter': '10', 'schemaLeft': '0', 'containerLeft': ''}",
+   "verdict": "PASS",
+   "evidence": null,
+   "note": ""
+  }
+ ],
+ "frameBudget": {
+  "57": 0,
+  "56": 0
+ }
+}
