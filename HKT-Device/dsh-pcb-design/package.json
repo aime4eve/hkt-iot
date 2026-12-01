@@ -1,0 +1,17 @@
+{
+  "name": "dsh-pcb-design",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "files": ["lib", "skills", "cordis.patch.yml"],
+  "dsh": {
+    "category": "skill",
+    "displayName": "PCB 设计助手",
+    "bundle": { "patch": "./cordis.patch.yml" }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.5",
+    "@deepseek-ai/dsh-skill-filesystem": "^0.1.0-rc.8 || ^0.2.0-rc.1 || ^0.2.1-rc.5 || ^0.2.2-rc.1"
+  }
+}

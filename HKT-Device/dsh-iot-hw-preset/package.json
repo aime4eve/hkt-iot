@@ -1,0 +1,14 @@
+{
+  "name": "@local/dsh-iot-hw-preset",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dependencies": {
+    "dsh-cad": "^0.17.0",
+    "dsh-embedded-workbench": "^0.9.8",
+    "dsh-freecad": "^0.4.2",
+    "dsh-mqtt-tools": "^0.3.13",
+    "@noob-stupid/dsh-breadboard": "^0.6.0"
+  }
+}

@@ -1957,7 +1957,7 @@ function csComposerHtml() {
     '</div>' +
     '<div id="csSync"' + (report ? ' hidden' : '') + '><div class="cmd-ctx">将把服务器当前时间写入设备时钟：<b class="mono" id="csNow">—</b>（UTC+8）。设备收到后会立即定位并补报一帧。</div></div>' +
     '<div class="cmd-field" style="margin-top:var(--space-2)"><label class="check"><input type="checkbox" id="csSupersede" checked> 替换在途同类命令</label>' +
-      '<span class="cmd-hint">设备已有在途命令时自动作废旧命令（推荐）</span></div>' +
+      '<span class="cmd-hint">勾选：设备还有同类型、未送达的旧命令时，提交后旧命令自动作废，只执行最新这条（推荐）；取消勾选：新旧命令都保留，设备按顺序逐条执行</span></div>' +
     '<div class="cmd-hint" id="csInFlight" style="margin-bottom:var(--space-2)"></div>' +
     '<div class="cmd-field"><label>有效期</label>' + CS_TTL_OPTIONS.map(o =>
       '<span class="cmd-radio"><input type="radio" name="csTtl" value="' + o[0] + '"' + (o[0] === c.ttl ? ' checked' : '') + '>' + o[1] + '</span>'

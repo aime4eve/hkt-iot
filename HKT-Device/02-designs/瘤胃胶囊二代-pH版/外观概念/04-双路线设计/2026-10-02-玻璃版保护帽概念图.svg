@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 640" font-family="-apple-system, PingFang SC, Hiragino Sans GB, sans-serif">
+  <rect width="1080" height="640" fill="#FCFCFB"/>
+  <text x="40" y="46" font-size="24" font-weight="700" fill="#1A202C">玻璃版 · 可摘保护帽概念（运输/投喂两态）</text>
+  <text x="40" y="72" font-size="13" fill="#718096">玻璃球泡膜为脆性材料 → 出厂到投喂前需保护；固态版无需此部件</text>
+  <line x1="40" y1="88" x2="1040" y2="88" stroke="#E2E8F0"/>
+
+  <!-- 左：运输态（戴帽） -->
+  <g>
+    <text x="70" y="130" font-size="16" font-weight="600" fill="#0E7C86">运输态 · 戴帽</text>
+    <!-- 胶囊头部 -->
+    <path d="M 430 260 L 190 260 Q 120 260 120 330 Q 120 400 190 400 L 430 400" fill="#F8F9FB" stroke="#4A5568" stroke-width="2"/>
+    <circle cx="184" cy="330" r="16" fill="#B7C6D6" stroke="#4A5568" stroke-width="1.4"/>
+    <!-- 保护帽（透明壳，虚线+剖面线） -->
+    <path d="M 240 226 Q 66 226 66 330 Q 66 434 240 434 L 240 412 Q 92 412 92 330 Q 92 248 240 248 Z"
+          fill="#DFF1F3" fill-opacity="0.55" stroke="#0E7C86" stroke-width="2" stroke-dasharray="7 4"/>
+    <!-- 卡扣 -->
+    <rect x="236" y="252" width="14" height="18" fill="#0E7C86" opacity="0.8"/>
+    <rect x="236" y="390" width="14" height="18" fill="#0E7C86" opacity="0.8"/>
+    <g stroke="#0E7C86" stroke-width="1.2" fill="#0E7C86" font-size="12">
+      <line x1="66" y1="480" x2="240" y2="480"/><line x1="66" y1="472" x2="66" y2="488"/><line x1="240" y1="472" x2="240" y2="488"/>
+      <text x="106" y="504" stroke="none">帽深覆盖栅网带</text>
+      <text x="260" y="252" stroke="none">弹性卡扣 ×2</text>
+      <text x="150" y="150" stroke="none">透明 PC 帽（可视内部）</text>
+      <line x1="150" y1="158" x2="120" y2="200" stroke-width="1"/>
+    </g>
+  </g>
+  <line x1="540" y1="120" x2="540" y2="520" stroke="#E2E8F0"/>
+
+  <!-- 右：投喂态（摘帽） -->
+  <g>
+    <text x="600" y="130" font-size="16" font-weight="600" fill="#0E7C86">投喂态 · 摘帽</text>
+    <!-- 胶囊头部裸露 -->
+    <path d="M 950 260 L 620 260 Q 550 260 550 330 Q 550 400 620 400 L 950 400" fill="#F8F9FB" stroke="#4A5568" stroke-width="2"/>
+    <circle cx="614" cy="330" r="16" fill="#B7C6D6" stroke="#4A5568" stroke-width="1.4"/>
+    <g stroke="#8FA1B5" stroke-width="5" stroke-linecap="round">
+      <line x1="586" y1="272" x2="586" y2="388"/><line x1="600" y1="278" x2="600" y2="382"/>
+    </g>
+    <!-- 帽漂浮在上方 + 箭头 -->
+    <path d="M 830 180 Q 710 180 710 240 Q 710 300 830 300 L 830 284 Q 732 284 732 240 Q 732 196 830 196 Z"
+          fill="#DFF1F3" fill-opacity="0.55" stroke="#0E7C86" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <path d="M 770 320 L 700 356 M 700 356 l 16 -4 m -16 4 l 4 -16" stroke="#0E7C86" stroke-width="2" fill="none"/>
+    <text x="846" y="244" font-size="12" fill="#0E7C86">摘下即投喂</text>
+    <text x="600" y="450" font-size="13" fill="#4A5568">投喂枪兼容：帽外形不大于筒身外径 φ28，不干涉枪膛</text>
+    <text x="600" y="478" font-size="13" fill="#4A5568">备选方案：①弹性卡扣（上图）②旋拧式 ③拉环一次性断点（防复用）</text>
+  </g>
+
+  <rect x="40" y="540" width="1000" height="70" rx="10" fill="#F5F8FA" stroke="#E2E8F0"/>
+  <text x="60" y="568" font-size="13" fill="#4A5568">设计约束：帽内侧与球泡留 ≥3mm 间隙（防运输冲击）；帽口密封防粉尘；材料医用级 PC/PE，随货可回收。</text>
+  <text x="60" y="594" font-size="12" fill="#718096">2026-10-02 · 瘤胃pH胶囊调研/外观概念 · 概念示意，工程图纸为阶段 1 交付物</text>
+</svg>

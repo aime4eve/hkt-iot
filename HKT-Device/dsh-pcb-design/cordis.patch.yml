@@ -1,0 +1,6 @@
+# dsh-pcb-design bundle patch — one insert over the profile root.
+- insert:
+    - id: pcb-design
+      name: 'dsh-pcb-design'
+      config:
+        enabled: true

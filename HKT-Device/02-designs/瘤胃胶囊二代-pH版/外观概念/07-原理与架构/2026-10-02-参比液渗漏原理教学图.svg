@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 900" font-family="-apple-system, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif">
+  <rect width="1240" height="900" fill="#FCFCFB"/>
+  <text x="40" y="44" font-size="26" font-weight="700" fill="#1A202C">参比液为什么会"漏"——玻璃复合 pH 电极工作原理教学图</text>
+  <text x="40" y="74" font-size="14" fill="#718096">同比例纵剖 · 液体接触区放大 · 示意非工程图纸（尺寸不成比例，原理成比例）</text>
+  <line x1="40" y1="92" x2="1200" y2="92" stroke="#E2E8F0" stroke-width="2"/>
+
+  <!-- ================= 左：整支电极在瘤胃中的应用情景 ================= -->
+  <text x="60" y="128" font-size="17" font-weight="600" fill="#0E7C86">应用情景：电极泡在瘤胃液里</text>
+  <!-- 瘤胃液槽 -->
+  <rect x="60" y="240" width="480" height="330" rx="16" fill="#EAF4F4"/>
+  <path d="M60 256 Q 160 246 300 256 Q 420 266 540 252" fill="none" stroke="#7FBFC6" stroke-width="2"/>
+  <text x="62" y="222" font-size="13" fill="#5C8A90">瘤胃液（含 H⁺、钾离子、蛋白、草料碎屑）</text>
+  <g fill="#5C8A90" opacity="0.7">
+    <circle cx="120" cy="300" r="5"/><circle cx="480" cy="330" r="6"/><circle cx="430" cy="480" r="5"/>
+    <circle cx="150" cy="520" r="4"/><circle cx="500" cy="420" r="4"/><circle cx="90" cy="420" r="3.5"/>
+  </g>
+  <!-- 电极：玻璃管从上方插入 -->
+  <g>
+    <rect x="270" y="150" width="60" height="130" fill="#F5F7F9" stroke="#4A5568" stroke-width="2.5"/>
+    <rect x="255" y="128" width="90" height="26" rx="6" fill="#DCE6EE" stroke="#4A5568" stroke-width="2"/>
+    <text x="392" y="142" font-size="13" fill="#4A5568">电缆/接测量仪表（毫伏表）</text>
+    <line x1="388" y1="138" x2="348" y2="138" stroke="#A0AEC0" stroke-width="1.2"/>
+    <!-- 玻璃泡（左） -->
+    <path d="M270 280 Q 270 340 300 340 Q 330 340 330 280 Z" fill="#C9DBEA" stroke="#2D3748" stroke-width="2.5"/>
+    <text x="180" y="368" font-size="13" fill="#2D3748">① 测量电极（玻璃泡）</text>
+    <line x1="298" y1="342" x2="270" y2="360" stroke="#A0AEC0" stroke-width="1.2"/>
+    <!-- 参比电极杆（右） -->
+    <rect x="352" y="270" width="34" height="70" fill="#EDE9E3" stroke="#8A7B66" stroke-width="2"/>
+    <path d="M352 340 Q 352 366 369 366 Q 386 366 386 340 Z" fill="#EDE9E3" stroke="#8A7B66" stroke-width="2"/>
+    <!-- 参比液内芯 -->
+    <rect x="362" y="280" width="14" height="60" fill="#C9A96A" opacity="0.85"/>
+    <text x="430" y="310" font-size="13" fill="#8A7B66">② 参比电极</text>
+    <text x="430" y="330" font-size="13" fill="#8A7B66">（内置参比液瓶）</text>
+    <line x1="426" y1="322" x2="392" y2="318" stroke="#C9A96A" stroke-width="1.2"/>
+    <!-- 渗漏通道放大圈 -->
+    <circle cx="369" cy="356" r="46" fill="none" stroke="#C05A3A" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="252" y="430" font-size="14" fill="#C05A3A" font-weight="600">③ 渗漏通道（见右放大）</text>
+    <line x1="330" y1="424" x2="356" y2="392" stroke="#C05A3A" stroke-width="1.4"/>
+  </g>
+
+  <!-- ================= 右：渗漏通道放大（教学核心） ================= -->
+  <text x="700" y="136" font-size="17" font-weight="600" fill="#0E7C86">放大：参比电极的"沙漏"结构</text>
+  <g>
+    <!-- 参比电极壳 -->
+    <path d="M 830 170 L 1080 170 L 1080 520 L 830 520" fill="#FDFBF7" stroke="#8A7B66" stroke-width="3"/>
+    <!-- 内部参比液（金褐色，液位随时间下降的暗示：液面上方留空） -->
+    <rect x="836" y="230" width="238" height="284" fill="#C9A96A" opacity="0.5"/>
+    <text x="846" y="248" font-size="14" fill="#8A6A3A">内部封存的参比液（氯化钾溶液）</text>
+    <!-- 银氯化银丝 -->
+    <rect x="940" y="180" width="26" height="160" rx="4" fill="#B8BEC4" stroke="#5F7182" stroke-width="1.5"/>
+    <text x="978" y="196" font-size="13" fill="#5F7182">银-氯化银基准丝（"标尺零点"）</text>
+    <!-- 多孔陶瓷渗漏口 -->
+    <rect x="836" y="508" width="238" height="18" fill="#D8CDBB" stroke="#8A7B66" stroke-width="2"/>
+    <text x="856" y="556" font-size="14" fill="#8A7B66">多孔陶瓷渗漏口（允许离子缓慢通过）</text>
+    <!-- 渗漏方向粒子 -->
+    <g fill="#C05A3A">
+      <circle cx="880" cy="540" r="3.5"/><circle cx="930" cy="548" r="3.5"/><circle cx="985" cy="538" r="3.5"/>
+      <circle cx="1035" cy="548" r="3.5"/><circle cx="905" cy="562" r="3"/><circle cx="1010" cy="564" r="3"/>
+    </g>
+    <g stroke="#C05A3A" stroke-width="1.4">
+      <line x1="880" y1="526" x2="880" y2="510"/><line x1="930" y1="534" x2="930" y2="518"/>
+      <line x1="985" y1="524" x2="985" y2="508"/><line x1="1035" y1="534" x2="1035" y2="518"/>
+    </g>
+    <text x="1088" y="462" font-size="13" fill="#C05A3A" font-weight="600">↓ 参比液向外缓慢</text>
+    <text x="1088" y="482" font-size="13" fill="#C05A3A" font-weight="600">渗漏（单向）</text>
+    <!-- 外部瘤胃液 -->
+    <rect x="820" y="526" width="272" height="60" fill="#EAF4F4" stroke="#7FBFC6" stroke-width="1.5"/>
+    <text x="836" y="562" font-size="13" fill="#5C8A90">外部：瘤胃液</text>
+    <!-- 底部注释 -->
+    <text x="830" y="620" font-size="14" fill="#C05A3A" font-weight="600">原理：瓶口留一个"很细的漏口"，让内部离子能</text>
+    <text x="830" y="642" font-size="14" fill="#C05A3A" font-weight="600">与外界导电——漏是工作原理决定的，不是缺陷。</text>
+  </g>
+
+  <!-- ================= 底部：沙漏时间线（寿终逻辑） ================= -->
+  <text x="60" y="672" font-size="17" font-weight="600" fill="#0E7C86">参比液 = 一次性"沙漏"：漏完 = 标尺零点失效 = 电极寿终</text>
+  <!-- 沙漏三态 -->
+  <g>
+    <g transform="translate(140,700)">
+      <path d="M0 0 L44 0 L10 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.75" stroke="#8A7B66" stroke-width="2"/>
+      <text x="72" y="30" font-size="13" fill="#4A5568">第 0 天：满</text>
+      <text x="72" y="50" font-size="13" fill="#718096">读数可信</text>
+    </g>
+    <g transform="translate(300,700)">
+      <path d="M0 0 L44 0 L16 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.75" stroke="#8A7B66" stroke-width="2"/>
+      <path d="M0 56 L44 80 L0 80 Z" fill="#FFFFFF" opacity="0.75"/>
+      <text x="72" y="30" font-size="13" fill="#4A5568">约第 90 天：余 2/3</text>
+      <text x="72" y="50" font-size="13" fill="#718096">精度开始走下坡（±0.2）</text>
+    </g>
+    <g transform="translate(500,700)">
+      <path d="M0 0 L44 0 L24 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.4" stroke="#8A7B66" stroke-width="2"/>
+      <path d="M0 34 L44 80 L0 80 Z" fill="#FFFFFF" opacity="0.8"/>
+      <text x="72" y="30" font-size="13" fill="#4A5568">约第 150 天：接近漏完</text>
+      <text x="72" y="50" font-size="13" fill="#718096">误差放宽到 ±0.4（smaXtec 口径）</text>
+    </g>
+    <g transform="translate(760,700)">
+      <path d="M0 0 L44 0 L40 40 L44 80 L0 80 Z" fill="#C9A96A" opacity="0.12" stroke="#8A7B66" stroke-width="2" stroke-dasharray="5 3"/>
+      <text x="72" y="30" font-size="13" fill="#4A5568">漏完之后：</text>
+      <text x="72" y="50" font-size="13" fill="#C05A3A" font-weight="600">标尺失效，pH 读数不可信</text>
+      <text x="72" y="70" font-size="13" fill="#718096">但电池还有 5 年 → pH 先"死"</text>
+    </g>
+  </g>
+  <!-- 对策条 -->
+  <rect x="40" y="812" width="1160" height="60" rx="10" fill="#F0F7F8" stroke="#BFE0E3"/>
+  <text x="60" y="838" font-size="14" fill="#0E7C86" font-weight="600">对策（两条路）：</text>
+  <text x="170" y="838" font-size="14" fill="#1A202C">路线 A 攻坚 = "把沙漏改成按需滴漏的定量阀"——间断式参比液（镍钛阀每次测量才放一点），实测 2 年；</text>
+  <text x="170" y="860" font-size="14" fill="#1A202C">路线 B = "不用沙漏"——固态芯片参比（无液体可漏），但瘤胃环境漂移问题另有难度。</text>
+  <text x="40" y="890" font-size="11" fill="#A0AEC0">2026-10-02 · 瘤胃pH胶囊调研/外观概念 · 教学示意图（原理成立，尺寸非比例）</text>
+</svg>

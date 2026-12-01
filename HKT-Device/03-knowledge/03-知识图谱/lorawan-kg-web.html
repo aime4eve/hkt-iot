@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LoRaWAN 产品研发知识图谱</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+<style>
+:root {
+  --bg: #0a0f1e;
+  --bg2: #111827;
+  --surface: #1e293b;
+  --ink: #e2e8f0;
+  --muted: #94a3b8;
+  --rule: #334155;
+  --accent: #38bdf8;
+  --accent2: #2dd4bf;
+  --primary: #0ea5e9;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --ok: #4ade80;
+  --purple: #bc8cff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.6;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+/* Header */
+header {
+  background: linear-gradient(135deg, #0c4a6e 0%, #0f172a 100%);
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+header h1 {
+  font-size: 17px;
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+header .endpoint-input {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  width: 280px;
+}
+header .btn {
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  padding: 5px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+header .btn:hover { background: #0284c7; }
+header .btn.sec { background: var(--surface); border: 1px solid var(--rule); }
+header .stats {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* Main layout */
+.main {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+/* Sidebar */
+.sidebar {
+  width: 220px;
+  background: var(--bg2);
+  border-right: 1px solid var(--rule);
+  padding: 12px;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+.sidebar h3 {
+  font-size: 12px;
+  color: var(--accent);
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.doc-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.doc-filter label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.doc-filter label:hover { background: var(--surface); }
+.doc-filter input[type=checkbox] { accent-color: var(--primary); }
+.type-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.type-filter label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.type-filter label:hover { background: var(--surface); }
+.type-filter input[type=checkbox] { accent-color: var(--primary); }
+.color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+/* Content area */
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* Tabs */
+.tabs {
+  display: flex;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+.tab {
+  padding: 8px 20px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s;
+}
+.tab:hover { color: var(--ink); }
+.tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--primary);
+}
+/* Graph view */
+#graph-container {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+#cy {
+  width: 100%;
+  height: 100%;
+}
+/* Node detail panel */
+.detail-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 320px;
+  max-height: calc(100% - 24px);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 16px;
+  overflow-y: auto;
+  display: none;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+}
+.detail-panel.show { display: block; }
+.detail-panel .dp-close {
+  float: right;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 18px;
+}
+.detail-panel .dp-close:hover { color: var(--danger); }
+.detail-panel h4 {
+  font-size: 15px;
+  color: #fff;
+  margin-bottom: 4px;
+}
+.detail-panel .dp-type {
+  font-size: 11px;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+.detail-panel .dp-prop {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.detail-panel .dp-prop-key {
+  color: var(--muted);
+  display: inline-block;
+  width: 80px;
+}
+.detail-panel .dp-prop-val {
+  color: var(--ink);
+  word-break: break-all;
+}
+/* SPARQL console */
+#sparql-view {
+  flex: 1;
+  display: none;
+  flex-direction: column;
+  padding: 16px;
+  overflow-y: auto;
+}
+#sparql-view.active { display: flex; }
+.sparql-editor {
+  width: 100%;
+  height: 160px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--accent2);
+  font-family: "Fira Code", monospace;
+  font-size: 13px;
+  padding: 12px;
+  resize: vertical;
+  margin-bottom: 8px;
+}
+.sparql-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+.sparql-bar .btn {
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  padding: 6px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.sparql-bar .btn:hover { background: #0284c7; }
+.sparql-bar .examples {
+  font-size: 11px;
+  color: var(--muted);
+}
+.sparql-bar select {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.sparql-results {
+  flex: 1;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg2);
+}
+.sparql-results table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.sparql-results th {
+  background: #0c4a6e;
+  color: #fff;
+  padding: 6px 10px;
+  text-align: left;
+  position: sticky;
+  top: 0;
+  font-weight: 600;
+  font-size: 11px;
+}
+.sparql-results td {
+  border: 1px solid var(--rule);
+  padding: 5px 10px;
+  color: var(--ink);
+}
+.sparql-results tr:nth-child(even) td { background: rgba(51,65,85,0.2); }
+/* Doc view */
+#doc-view {
+  flex: 1;
+  display: none;
+  padding: 20px;
+  overflow-y: auto;
+}
+#doc-view.active { display: block; }
+.doc-card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
+}
+.doc-card h4 {
+  font-size: 15px;
+  color: #fff;
+  margin-bottom: 8px;
+}
+.doc-card .doc-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+.doc-card .doc-meta .dk { color: var(--muted); }
+.doc-card .doc-meta .dv { color: var(--ink); }
+/* Loading */
+.loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  color: var(--accent);
+  font-size: 14px;
+}
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 8px 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  z-index: 999;
+  display: none;
+}
+.toast.show { display: block; }
+.toast.error { border-color: var(--danger); color: var(--danger); }
+.toast.success { border-color: var(--ok); color: var(--ok); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>LoRaWAN 产品研发知识图谱</h1>
+  <input class="endpoint-input" id="endpoint" value="" placeholder="SPARQL Endpoint URL">
+  <button class="btn" onclick="loadGraph()">加载图谱</button>
+  <button class="btn" onclick="showAllGraph()" style="background:var(--accent2)">展开全部</button>
+  <button class="btn sec" onclick="resetView()">重置探索</button>
+  <span class="stats" id="stats"></span>
+</header>
+
+<div class="main">
+  <div class="sidebar">
+    <h3>文档过滤</h3>
+    <div class="doc-filter" id="doc-filter"></div>
+    <h3>实体类型</h3>
+    <div class="type-filter" id="type-filter"></div>
+  </div>
+
+  <div class="content">
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('graph')">图谱视图</div>
+      <div class="tab" onclick="switchTab('sparql')">SPARQL 查询</div>
+      <div class="tab" onclick="switchTab('doc')">文档总览</div>
+    </div>
+
+    <div id="graph-container">
+      <div id="cy"></div>
+      <div class="loading" id="loading">正在加载知识图谱...</div>
+      <div class="detail-panel" id="detail-panel">
+        <span class="dp-close" onclick="closeDetail()">&times;</span>
+        <div id="detail-content"></div>
+      </div>
+    </div>
+
+    <div id="sparql-view">
+      <div class="sparql-bar">
+        <button class="btn" onclick="runSparql()">执行查询</button>
+        <select id="query-examples" onchange="loadExampleQuery()">
+          <option value="">选择示例查询...</option>
+          <option value="all">所有实体</option>
+          <option value="docs">5份文档对比</option>
+          <option value="products">产品推荐方向</option>
+          <option value="tech">技术方案->解决的问题</option>
+          <option value="market">市场规模数据</option>
+          <option value="chips">芯片选型矩阵</option>
+          <option value="analysis">跨文档分析发现</option>
+          <option value="provenance">按文档过滤(doc1)</option>
+        </select>
+        <span class="examples">Ctrl+Enter 快速执行</span>
+      </div>
+      <textarea class="sparql-editor" id="sparql-text" spellcheck="false"></textarea>
+      <div class="sparql-results" id="sparql-results"></div>
+    </div>
+
+    <div id="doc-view"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// === Config ===
+const FUSEKI_BASE = window.location.origin;
+const DATASET = "lorawan-kg";
+const SPARQL_ENDPOINT = FUSEKI_BASE + "/sparql/query";
+const UPLOAD_ENDPOINT = FUSEKI_BASE + "/sparql/update";
+
+document.getElementById("endpoint").value = SPARQL_ENDPOINT;
+
+// Entity type colors
+const TYPE_COLORS = {
+  SourceDocument: "#fbbf24",
+  MarketSegment: "#2dd4bf",
+  MarketMetric: "#f87171",
+  Region: "#a78bfa",
+  ProductRecommendation: "#34d399",
+  TechProblem: "#fb923c",
+  Technology: "#38bdf8",
+  ChipOrModule: "#f472b6",
+  Standard: "#e879f9",
+  Company: "#94a3b8",
+  DataSource: "#60a5fa",
+  ImplementationPlan: "#facc15",
+  CrossDocAnalysis: "#c084fc",
+};
+
+const TYPE_LABELS = {
+  SourceDocument: "源文档",
+  MarketSegment: "市场品类",
+  MarketMetric: "市场指标",
+  Region: "目标区域",
+  ProductRecommendation: "产品推荐",
+  TechProblem: "技术痛点",
+  Technology: "技术方案",
+  ChipOrModule: "芯片与模组",
+  Standard: "技术标准",
+  Company: "公司机构",
+  DataSource: "数据来源",
+  ImplementationPlan: "实施路线",
+  CrossDocAnalysis: "跨文档分析",
+};
+
+let allNodes = [];
+let allEdges = [];
+let cy = null;
+let nodeData = {};
+// Explore mode: track which nodes are currently visible
+let visibleNodeIds = new Set();
+let isExploreMode = true;
+
+// === Init sidebar ===
+function initSidebar() {
+  const docFilter = document.getElementById("doc-filter");
+  const docs = [
+    ["doc1", "市场扫描与技术攻关"],
+    ["doc2", "研发计划汇报(简版)"],
+    ["doc3", "汇报材料(多源交叉)"],
+    ["doc4", "汇报材料(最详尽)"],
+    ["doc5", "HTML可视化报告"],
+  ];
+  docFilter.innerHTML = docs.map(([id, label]) =>
+    `<label><input type="checkbox" value="${id}" checked> ${label}</label>`
+  ).join("");
+
+  const typeFilter = document.getElementById("type-filter");
+  typeFilter.innerHTML = Object.entries(TYPE_LABELS).map(([type, label]) =>
+    `<label><input type="checkbox" value="${type}" checked> <span class="color-dot" style="background:${TYPE_COLORS[type]}"></span>${label}</label>`
+  ).join("");
+
+  // Add change listeners
+  docFilter.querySelectorAll("input").forEach(cb => cb.addEventListener("change", redrawGraph));
+  typeFilter.querySelectorAll("input").forEach(cb => cb.addEventListener("change", redrawGraph));
+}
+
+// === Load graph data via /graph endpoint (fast pre-built JSON) ===
+async function loadGraph() {
+  document.getElementById("loading").style.display = "block";
+
+  try {
+    const res = await fetch(window.location.origin + "/graph");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+
+    allNodes = data.nodes.map(n => ({
+      data: {
+        id: n.id,
+        label: n.label.length > 25 ? n.label.substring(0, 23) + "..." : n.label,
+        fullLabel: n.label,
+        type: n.type,
+        props: n.props,
+      }
+    }));
+    allEdges = data.edges.map(e => ({ data: e }));
+
+    // Build nodeData for detail panel
+    nodeData = {};
+    for (const n of data.nodes) {
+      nodeData[n.id] = { type: n.type, props: n.props };
+    }
+
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("stats").textContent = allNodes.length + " 节点 | " + allEdges.length + " 关系";
+    showToast("成功加载 " + allNodes.length + " 个节点和 " + allEdges.length + " 条关系", "success");
+
+    buildAdjacency();
+    initExploreMode();
+    loadDocView();
+  } catch (err) {
+    document.getElementById("loading").style.display = "none";
+    showToast("加载失败: " + err.message, "error");
+  }
+}
+
+// === Build adjacency map for neighbor lookup ===
+let adjacency = {}; // uri -> Set(neighborUri)
+function buildAdjacency() {
+  adjacency = {};
+  for (const e of allEdges) {
+    const s = e.data.source, t = e.data.target;
+    if (!adjacency[s]) adjacency[s] = new Set();
+    if (!adjacency[t]) adjacency[t] = new Set();
+    adjacency[s].add(t);
+    adjacency[t].add(s);
+  }
+}
+
+// === Get 1-hop neighbors of a node ===
+function getNeighbors(uri) {
+  return adjacency[uri] || new Set();
+}
+
+// === Explore mode: start with doc nodes only ===
+function initExploreMode() {
+  visibleNodeIds = new Set();
+  // Show only SourceDocument nodes initially
+  for (const n of allNodes) {
+    if (n.data.type === "SourceDocument") {
+      visibleNodeIds.add(n.data.id);
+    }
+  }
+  renderVisibleGraph();
+}
+
+// === Focus mode: show ONLY the clicked node + its 1-hop neighbors ===
+function expandNode(uri) {
+  // Start fresh: only this node and its neighbors
+  visibleNodeIds = new Set([uri]);
+  const neighbors = getNeighbors(uri);
+  for (const nid of neighbors) {
+    const node = allNodes.find(n => n.data.id === nid);
+    if (node && activeTypeFilter(node.data.type)) {
+      visibleNodeIds.add(nid);
+    }
+  }
+  renderVisibleGraph();
+  // Highlight the focal node after re-render
+  setTimeout(() => {
+    if (cy) {
+      const el = cy.getElementById(uri);
+      if (el && el.length > 0) {
+        el.select();
+        el.style("border-width", 4);
+        el.style("border-color", "#2dd4bf");
+      }
+    }
+  }, 100);
+}
+
+// === Check if type passes the sidebar filter ===
+function activeTypeFilter(type) {
+  const activeTypes = Array.from(document.querySelectorAll("#type-filter input:checked")).map(cb => cb.value);
+  return activeTypes.includes(type);
+}
+
+// === Render only visible nodes ===
+function renderVisibleGraph() {
+  const activeDocs = Array.from(document.querySelectorAll("#doc-filter input:checked")).map(cb => cb.value);
+
+  // Filter visible nodes by type and doc filters
+  let visNodes = allNodes.filter(n =>
+    visibleNodeIds.has(n.data.id) &&
+    activeTypeFilter(n.data.type)
+  );
+
+  // Apply doc provenance filter
+  if (activeDocs.length < 5) {
+    visNodes = visNodes.filter(node => {
+      if (node.data.type === "SourceDocument") {
+        return activeDocs.some(d => node.data.id.includes(d));
+      }
+      const prov = node.data.props.provenance || "";
+      if (!prov) return true;
+      return activeDocs.some(d => prov.includes(d));
+    });
+  }
+
+  const visIds = new Set(visNodes.map(n => n.data.id));
+  const visEdges = allEdges.filter(e =>
+    visIds.has(e.data.source) && visIds.has(e.data.target)
+  );
+
+  renderGraph(visNodes, visEdges);
+  document.getElementById("stats").textContent = visNodes.length + " 节点 | " + visEdges.length + " 关系 (探索模式)";
+}
+
+// === Redraw (called by sidebar filter changes) ===
+function redrawGraph() {
+  renderVisibleGraph();
+}
+
+// === Render Cytoscape graph ===
+function renderGraph(nodes, edges) {
+  if (cy) cy.destroy();
+
+  cy = cytoscape({
+    container: document.getElementById("cy"),
+    elements: [...nodes, ...edges],
+    style: [
+      {
+        selector: "node",
+        style: {
+          "background-color": function(ele) { return TYPE_COLORS[ele.data("type")] || "#666"; },
+          "label": "data(label)",
+          "color": "#e2e8f0",
+          "font-size": "10px",
+          "text-valign": "bottom",
+          "text-margin-y": 4,
+          "width": 28,
+          "height": 28,
+          "border-width": 2,
+          "border-color": "#334155",
+        }
+      },
+      {
+        selector: "node[type = 'SourceDocument']",
+        style: { "width": 40, "height": 40, "border-width": 3, "border-color": "#fbbf24" }
+      },
+      {
+        selector: "node[type = 'CrossDocAnalysis']",
+        style: { "shape": "diamond", "width": 34, "height": 34 }
+      },
+      {
+        selector: "node[type = 'TechProblem']",
+        style: { "shape": "triangle" }
+      },
+      {
+        selector: "edge",
+        style: {
+          "width": 1,
+          "line-color": "#334155",
+          "target-arrow-color": "#475569",
+          "target-arrow-shape": "triangle",
+          "curve-style": "bezier",
+          "arrow-scale": 0.7,
+        }
+      },
+      {
+        selector: "node:selected",
+        style: { "border-width": 4, "border-color": "#38bdf8" }
+      },
+      {
+        selector: ".highlighted",
+        style: { "border-width": 3, "border-color": "#2dd4bf", "line-color": "#2dd4bf" }
+      },
+    ],
+    layout: {
+      name: "cose",
+      animate: true,
+      animationDuration: 500,
+      nodeRepulsion: 8000,
+      idealEdgeLength: 80,
+      nodeOverlap: 20,
+      randomize: true,
+    },
+  });
+
+  cy.on("tap", "node", function(evt) {
+    const uri = evt.target.data("id");
+    showDetail(uri);
+    expandNode(uri);
+  });
+}
+
+// === Node detail panel ===
+function showDetail(uri) {
+  const node = nodeData[uri];
+  if (!node) return;
+  const label = node.props.label || uri.split("#").pop();
+  const typeLabel = TYPE_LABELS[node.type] || node.type;
+
+  let html = `<h4>${label}</h4>`;
+  html += `<div class="dp-type">${typeLabel}</div>`;
+
+  const skipProps = ["label", "type"];
+  for (const [key, val] of Object.entries(node.props)) {
+    if (skipProps.includes(key)) continue;
+    html += `<div class="dp-prop"><span class="dp-prop-key">${key}</span><span class="dp-prop-val">${val}</span></div>`;
+  }
+
+  // Show outgoing edges
+  const outEdges = allEdges.filter(e => e.data.source === uri);
+  if (outEdges.length > 0) {
+    html += `<div class="dp-prop" style="margin-top:8px;color:var(--accent);font-size:11px">关联关系 (${outEdges.length}):</div>`;
+    for (const e of outEdges.slice(0, 15)) {
+      const targetLabel = nodeData[e.data.target]?.props?.label || e.data.target.split("#").pop();
+      html += `<div class="dp-prop"><span class="dp-prop-key">${e.data.predicate}</span><span class="dp-prop-val" style="color:var(--accent2);cursor:pointer" onclick="showDetail('${e.data.target}')">${targetLabel}</span></div>`;
+    }
+    if (outEdges.length > 15) html += `<div class="dp-prop" style="color:var(--muted)">...还有 ${outEdges.length - 15} 条</div>`;
+  }
+
+  document.getElementById("detail-content").innerHTML = html;
+  document.getElementById("detail-panel").classList.add("show");
+}
+
+function closeDetail() {
+  document.getElementById("detail-panel").classList.remove("show");
+}
+
+// === Tab switching ===
+function switchTab(tab) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  event.target.classList.add("active");
+  document.getElementById("graph-container").style.display = "none";
+  document.getElementById("sparql-view").classList.remove("active");
+  document.getElementById("doc-view").classList.remove("active");
+  if (tab === "graph") document.getElementById("graph-container").style.display = "block";
+  if (tab === "sparql") document.getElementById("sparql-view").classList.add("active");
+  if (tab === "doc") document.getElementById("doc-view").classList.add("active");
+}
+
+// === SPARQL Console ===
+const exampleQueries = {
+  all: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?entity ?type ?label WHERE {
+  ?entity a ?typeClass .
+  ?entity rdfs:label ?label .
+  BIND(REPLACE(STR(?typeClass), ".*#", "") AS ?type)
+  FILTER(STRSTARTS(STR(?typeClass), "http://kg.lorawan-rd.com"))
+} ORDER BY ?type ?label`,
+  docs: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?doc ?label ?refs ?firstPriority ?marketData WHERE {
+  ?doc a kg:SourceDocument .
+  ?doc rdfs:label ?label .
+  ?doc kg:referenceCount ?refs .
+  ?doc kg:firstPriority ?firstPriority .
+  ?doc kg:marketSizeValue ?marketData .
+} ORDER BY DESC(?refs)`,
+  products: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?priority ?product ?rationale WHERE {
+  ?product a kg:ProductRecommendation .
+  ?product rdfs:label ?plabel .
+  ?product kg:priorityLevel ?priority .
+  OPTIONAL { ?product dct:description ?rationale }
+  BIND(?plabel AS ?product)
+} ORDER BY ?priority`,
+  tech: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?techLabel ?problemLabel ?maturity ?desc WHERE {
+  ?tech a kg:Technology .
+  ?tech rdfs:label ?techLabel .
+  ?tech kg:solvesProblem ?prob .
+  ?prob rdfs:label ?problemLabel .
+  OPTIONAL { ?tech kg:maturityLevel ?maturity }
+  OPTIONAL { ?tech dct:description ?desc }
+} ORDER BY ?problemLabel`,
+  market: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?metric ?value ?cagr ?years ?source WHERE {
+  ?m a kg:MarketMetric .
+  ?m rdfs:label ?metric .
+  ?m kg:marketSizeValue ?value .
+  ?m kg:cagrValue ?cagr .
+  OPTIONAL { ?m kg:dataYear ?years }
+  OPTIONAL { ?m kg:measuredBy ?src . ?src rdfs:label ?source }
+} ORDER BY ?metric`,
+  chips: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?chip ?gen ?freq ?relay ?features WHERE {
+  ?c a kg:ChipOrModule .
+  ?c rdfs:label ?chip .
+  ?c kg:chipGeneration ?gen .
+  ?c kg:frequencyBand ?freq .
+  ?c kg:relaySupport ?relay .
+  ?c kg:keyFeatures ?features .
+} ORDER BY ?gen`,
+  analysis: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?label ?type ?finding ?insight WHERE {
+  ?a a kg:CrossDocAnalysis .
+  ?a rdfs:label ?label .
+  ?a kg:analysisType ?type .
+  ?a kg:finding ?finding .
+  ?a kg:insight ?insight .
+} ORDER BY ?type`,
+  provenance: `PREFIX kg: <http://kg.lorawan-rd.com/ns#>
+SELECT ?label ?type ?provenance WHERE {
+  ?entity a ?typeClass .
+  ?entity rdfs:label ?label .
+  OPTIONAL { ?entity kg:provenance ?provenance }
+  BIND(REPLACE(STR(?typeClass), ".*#", "") AS ?type)
+  FILTER(CONTAINS(COALESCE(?provenance, ""), "doc1"))
+  FILTER(STRSTARTS(STR(?typeClass), "http://kg.lorawan-rd.com"))
+} ORDER BY ?type`,
+};
+
+function loadExampleQuery() {
+  const sel = document.getElementById("query-examples").value;
+  if (sel && exampleQueries[sel]) {
+    document.getElementById("sparql-text").value = exampleQueries[sel];
+  }
+}
+
+async function runSparql() {
+  const endpoint = document.getElementById("endpoint").value;
+  const query = document.getElementById("sparql-text").value.trim();
+  if (!query) { showToast("请输入SPARQL查询", "error"); return; }
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/sparql-query", "Accept": "application/sparql-results+json" },
+      body: query,
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+
+    const vars = data.head.vars;
+    const rows = data.results.bindings;
+
+    let html = `<table><thead><tr>`;
+    vars.forEach(v => html += `<th>${v}</th>`);
+    html += `</tr></thead><tbody>`;
+
+    rows.forEach(r => {
+      html += `<tr>`;
+      vars.forEach(v => {
+        const val = r[v] ? r[v].value : "";
+        html += `<td>${val}</td>`;
+      });
+      html += `</tr>`;
+    });
+    html += `</tbody></table>`;
+    html += `<div style="padding:6px 10px;color:var(--muted);font-size:11px">${rows.length} 行结果</div>`;
+
+    document.getElementById("sparql-results").innerHTML = html;
+    showToast("查询完成: " + rows.length + " 行结果", "success");
+  } catch (err) {
+    document.getElementById("sparql-results").innerHTML = "";
+    showToast("查询失败: " + err.message, "error");
+  }
+}
+
+// === Document overview view ===
+function loadDocView() {
+  const docNodes = Object.entries(nodeData).filter(([_, n]) => n.type === "SourceDocument");
+  let html = "";
+  for (const [uri, node] of docNodes) {
+    const p = node.props;
+    html += `<div class="doc-card">
+      <h4>${p.label}</h4>
+      <div class="doc-meta">
+        <span class="dk">文件名</span><span class="dv">${p.filename || ""}</span>
+        <span class="dk">引用数</span><span class="dv">${p.referenceCount || ""}</span>
+        <span class="dk">第一优先</span><span class="dv">${p.firstPriority || ""}</span>
+        <span class="dk">市场数据</span><span class="dv">${p.marketSizeValue || ""}</span>
+        <span class="dk">归属公司</span><span class="dv">${p.focusCompany || ""}</span>
+        <span class="dk">描述</span><span class="dv">${node.props.description || ""}</span>
+      </div>
+    </div>`;
+  }
+  // Add cross-doc analysis cards
+  const analyses = Object.entries(nodeData).filter(([_, n]) => n.type === "CrossDocAnalysis");
+  if (analyses.length > 0) {
+    html += "<h3 style='color:var(--accent);margin:20px 0 10px;font-size:16px'>跨文档分析发现</h3>";
+    const typeColors = { contradiction: "var(--danger)", consensus: "var(--ok)", complement: "var(--accent2)", divergence: "var(--warn)" };
+    for (const [uri, node] of analyses) {
+      const p = node.props;
+      html += `<div class="doc-card" style="border-left:4px solid ${typeColors[p.analysisType] || "var(--rule)"}">
+        <h4>${p.label} <span style="font-size:11px;color:${typeColors[p.analysisType]||"var(--muted)"}">[${p.analysisType}]</span></h4>
+        <div style="font-size:12px;color:var(--ink);margin:6px 0"><strong>发现:</strong> ${p.finding}</div>
+        <div style="font-size:12px;color:var(--accent2)"><strong>洞察:</strong> ${p.insight}</div>
+      </div>`;
+    }
+  }
+  document.getElementById("doc-view").innerHTML = html;
+}
+
+// === Utilities ===
+function showToast(msg, type) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.className = "toast show " + (type || "");
+  setTimeout(() => t.classList.remove("show"), 3000);
+}
+
+function showAllGraph() {
+  visibleNodeIds = new Set(allNodes.map(n => n.data.id));
+  renderVisibleGraph();
+}
+
+function resetView() {
+  initExploreMode();
+  closeDetail();
+}
+
+// Keyboard shortcut for SPARQL
+document.getElementById("sparql-text").addEventListener("keydown", function(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    runSparql();
+  }
+});
+
+// Init
+initSidebar();
+loadGraph();
+</script>
+</body>
+</html>

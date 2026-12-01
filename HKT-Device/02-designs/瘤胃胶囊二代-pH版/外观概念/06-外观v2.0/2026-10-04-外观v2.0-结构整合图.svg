@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1080" font-family="-apple-system, PingFang SC, Hiragino Sans GB, sans-serif">
+  <defs>
+    <pattern id="whatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#55606E"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#8B97A5" stroke-width="1.4"/>
+    </pattern>
+    <clipPath id="clipUpper"><path d="M 700 290 Q 700 206 784 206 L 1336 206 Q 1420 206 1420 290 Z"/></clipPath>
+    <clipPath id="clipLower"><path d="M 700 290 L 1420 290 Q 1420 374 1336 374 L 784 374 Q 700 374 700 290 Z"/></clipPath>
+    <clipPath id="zoomMesh"><circle cx="530" cy="520" r="62"/></clipPath>
+  </defs>
+  <rect width="1480" height="1080" fill="#FCFCFB"/>
+
+  <!-- ==================== 标题带 0-86 ==================== -->
+  <text x="40" y="42" font-size="26" font-weight="700" fill="#1A202C">RBC-100 pH · 外观设计 v2.0 · 结构整合</text>
+  <text x="40" y="66" font-size="14" fill="#718096">吸收外部机械结构建议：偏心配重头端化 · 固态版滤网感测腔 · 密度承诺 ≥2.0 · 表面分区与产品族语言不变（玻璃/固态双版共用主体）</text>
+  <line x1="40" y1="86" x2="1440" y2="86" stroke="#E2E8F0" stroke-width="1.5"/>
+  <line x1="660" y1="100" x2="660" y2="668" stroke="#E2E8F0" stroke-width="1.5"/>
+  <line x1="40" y1="676" x2="1440" y2="676" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- ==================== 左上：玻璃版头部 100-396 ==================== -->
+  <text x="60" y="124" font-size="19" font-weight="700" fill="#0E7C86">玻璃版头部 v2.0（纵剖）</text>
+  <text x="60" y="148" font-size="13" fill="#718096">球泡 · 深栅槽 · 钨配重环 · 端盖 O 圈</text>
+  <g>
+    <path d="M 400 156 L 248 156 Q 150 156 150 254 Q 150 352 248 352 L 400 352" fill="#F8F9FB" stroke="#4A5568" stroke-width="3"/>
+    <rect x="248" y="156" width="98" height="56" fill="url(#whatch)" stroke="#2D3748" stroke-width="1.5"/>
+    <rect x="248" y="308" width="98" height="56" fill="url(#whatch)" stroke="#2D3748" stroke-width="1.5"/>
+    <circle cx="161" cy="254" r="22" fill="#9FB4C6" stroke="#2D3748" stroke-width="2.5"/>
+    <rect x="150" y="234" width="250" height="40" rx="10" fill="#E6EDF3" stroke="#2D3748" stroke-width="2"/>
+    <ellipse cx="235" cy="254" rx="9" ry="42" fill="#0E7C86" opacity="0.45" stroke="#0E7C86" stroke-width="1.5"/>
+    <rect x="255" y="234" width="72" height="40" fill="#DCE4EA"/>
+    <line x1="262" y1="272" x2="278" y2="236" stroke="#B7C2CC" stroke-width="1"/>
+    <line x1="282" y1="272" x2="298" y2="236" stroke="#B7C2CC" stroke-width="1"/>
+    <line x1="302" y1="272" x2="318" y2="236" stroke="#B7C2CC" stroke-width="1"/>
+    <line x1="248" y1="150" x2="248" y2="358" stroke="#0E7C86" stroke-width="2" stroke-dasharray="8 5"/>
+    <circle cx="248" cy="162" r="5" fill="#FFFFFF" stroke="#0E7C86" stroke-width="2.5"/>
+    <circle cx="248" cy="346" r="5" fill="#FFFFFF" stroke="#0E7C86" stroke-width="2.5"/>
+    <g fill="#5F7182" opacity="0.85">
+      <rect x="210" y="166" width="13" height="9" rx="2"/><rect x="230" y="160" width="13" height="9" rx="2"/><rect x="250" y="156" width="13" height="9" rx="2"/>
+      <rect x="210" y="333" width="13" height="9" rx="2"/><rect x="230" y="339" width="13" height="9" rx="2"/><rect x="250" y="343" width="13" height="9" rx="2"/>
+    </g>
+    <g font-size="15" font-weight="700" text-anchor="middle" fill="#fff">
+      <circle cx="297" cy="184" r="12" fill="#0E7C86"/><text x="297" y="189">①</text>
+      <circle cx="190" cy="184" r="12" fill="#0E7C86"/><text x="190" y="189">③</text>
+      <circle cx="248" cy="346" r="12" fill="#0E7C86"/><text x="248" y="351">⑤</text>
+    </g>
+    <text x="60" y="382" font-size="12.5" fill="#718096">0=穹顶顶点 · 端盖 0–14 · 钨环 14–28 · 球泡越顶 1.5 · 栅槽深 1.3 · 7 px/mm</text>
+  </g>
+
+  <!-- ==================== 左下：固态版头部 400-672 ==================== -->
+  <text x="60" y="416" font-size="19" font-weight="700" fill="#0E7C86">固态版头部 v2.0（纵剖）</text>
+  <text x="60" y="434" font-size="13" fill="#718096">φ13 平窗 · 滤网感测腔 · 钨配重环 · 浅缝取消</text>
+  <g>
+    <path d="M 400 446 L 150 446 L 150 642 L 400 642" fill="#F8F9FB" stroke="#4A5568" stroke-width="3"/>
+    <rect x="150" y="502" width="30" height="92" fill="#FFFFFF"/>
+    <rect x="152" y="502" width="6" height="92" fill="#5F7182" opacity="0.9"/>
+    <line x1="154" y1="502" x2="154" y2="594" stroke="#33404C" stroke-width="1"/>
+    <line x1="156" y1="502" x2="156" y2="594" stroke="#33404C" stroke-width="1"/>
+    <line x1="152" y1="526" x2="158" y2="526" stroke="#33404C" stroke-width="1"/>
+    <line x1="152" y1="570" x2="158" y2="570" stroke="#33404C" stroke-width="1"/>
+    <rect x="180" y="518" width="26" height="60" fill="#D6E3EC" stroke="#2D3748" stroke-width="2"/>
+    <path d="M 206 548 L 262 548" stroke="#2D3748" stroke-width="2" fill="none"/>
+    <rect x="150" y="502" width="30" height="92" fill="none" stroke="#2D3748" stroke-width="2"/>
+    <circle cx="196" cy="458" r="5" fill="#FFFFFF" stroke="#0E7C86" stroke-width="2.5"/>
+    <circle cx="196" cy="638" r="5" fill="#FFFFFF" stroke="#0E7C86" stroke-width="2.5"/>
+    <line x1="248" y1="440" x2="248" y2="648" stroke="#0E7C86" stroke-width="2" stroke-dasharray="8 5"/>
+    <rect x="248" y="446" width="98" height="56" fill="url(#whatch)" stroke="#2D3748" stroke-width="1.5"/>
+    <rect x="248" y="586" width="98" height="56" fill="url(#whatch)" stroke="#2D3748" stroke-width="1.5"/>
+    <g font-size="15" font-weight="700" text-anchor="middle" fill="#fff">
+      <circle cx="297" cy="474" r="12" fill="#0E7C86"/><text x="297" y="479">①</text>
+      <circle cx="148" cy="490" r="12" fill="#0E7C86"/><text x="148" y="495">②</text>
+      <circle cx="196" cy="634" r="12" fill="#0E7C86"/><text x="196" y="639">⑤</text>
+    </g>
+    <line x1="154" y1="512" x2="470" y2="494" stroke="#0E7C86" stroke-width="1.6"/>
+    <circle cx="530" cy="520" r="64" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2"/>
+    <g clip-path="url(#zoomMesh)">
+      <rect x="468" y="458" width="124" height="124" fill="#EAF3F5"/>
+      <g stroke="#3D4A57" stroke-width="5">
+        <line x1="472" y1="458" x2="472" y2="582"/><line x1="493" y1="458" x2="493" y2="582"/><line x1="514" y1="458" x2="514" y2="582"/><line x1="535" y1="458" x2="535" y2="582"/><line x1="556" y1="458" x2="556" y2="582"/><line x1="577" y1="458" x2="577" y2="582"/>
+        <line x1="468" y1="462" x2="592" y2="462"/><line x1="468" y1="483" x2="592" y2="483"/><line x1="468" y1="504" x2="592" y2="504"/><line x1="468" y1="525" x2="592" y2="525"/><line x1="468" y1="546" x2="592" y2="546"/><line x1="468" y1="567" x2="592" y2="567"/>
+      </g>
+    </g>
+    <text x="530" y="606" font-size="13" font-weight="600" fill="#0E7C86" text-anchor="middle">滤网 40–80 目 · 孔 0.25–0.4 · ×8</text>
+    <text x="60" y="664" font-size="12.5" fill="#718096">0=窗端面 · 端盖 0–14 · 钨环 14–28 · 腔深 4 · φ13=133mm² · 7 px/mm</text>
+  </g>
+
+  <!-- ==================== 右上：整机纵剖 100-470 ==================== -->
+  <text x="700" y="124" font-size="19" font-weight="700" fill="#0E7C86">整机纵剖 v2.0（上=内部 / 下=外观）</text>
+  <text x="700" y="148" font-size="13" fill="#718096">φ28×120 基准 · 0=窗端面 · 220 g · 图示头部=玻璃版（固态版仅头部端盖不同，见左下）</text>
+  <g>
+    <path d="M 700 290 Q 700 206 784 206 L 1336 206 Q 1420 206 1420 290 Z" fill="#FFFFFF" stroke="#4A5568" stroke-width="2.5"/>
+    <path d="M 700 290 L 1420 290 Q 1420 374 1336 374 L 784 374 Q 700 374 700 290 Z" fill="#F8F9FB" stroke="#4A5568" stroke-width="2.5"/>
+    <g clip-path="url(#clipUpper)">
+      <circle cx="707" cy="290" r="13" fill="#9FB4C6" stroke="#2D3748" stroke-width="2"/>
+      <rect x="700" y="272" width="84" height="36" rx="8" fill="#E6EDF3" stroke="#2D3748" stroke-width="1.5"/>
+      <ellipse cx="784" cy="290" rx="6" ry="22" fill="#0E7C86" opacity="0.45" stroke="#0E7C86" stroke-width="1.2"/>
+      <rect x="784" y="206" width="84" height="42" fill="url(#whatch)" stroke="#2D3748" stroke-width="1.5"/>
+      <rect x="784" y="332" width="84" height="42" fill="url(#whatch)" stroke="#2D3748" stroke-width="1.5"/>
+      <rect x="892" y="246" width="150" height="88" rx="24" fill="#EDF1F5" stroke="#4A5568" stroke-width="1.5"/>
+      <text x="967" y="282" font-size="11" fill="#718096" text-anchor="middle">电池</text>
+      <rect x="1066" y="225" width="10" height="130" fill="#D6E3EC" stroke="#2D3748" stroke-width="1.5"/>
+      <text x="1071" y="218" font-size="10.5" fill="#718096" text-anchor="middle">PCB</text>
+      <rect x="1126" y="225" width="54" height="130" fill="#DCE4EA" opacity="0.7"/>
+      <text x="1153" y="218" font-size="10.5" fill="#718096" text-anchor="middle">灌封</text>
+      <g stroke="#0E7C86" stroke-width="2" fill="none">
+        <path d="M 1352 338 Q 1392 290 1352 242"/>
+        <path d="M 1366 344 Q 1406 290 1366 236"/>
+        <path d="M 1380 350 Q 1420 290 1380 230"/>
+      </g>
+      <text x="1340" y="224" font-size="10.5" fill="#718096" text-anchor="end">天线</text>
+      <text x="800" y="236" font-size="11" fill="#FFFFFF" text-anchor="middle" font-weight="700">钨</text>
+    </g>
+    <g clip-path="url(#clipLower)">
+      <g fill="#5F7182" opacity="0.85">
+        <rect x="711" y="340" width="8" height="9" rx="2"/><rect x="719" y="351" width="8" height="9" rx="2"/><rect x="727" y="359" width="8" height="9" rx="2"/>
+        <rect x="735" y="364" width="8" height="9" rx="2"/><rect x="743" y="367" width="8" height="9" rx="2"/><rect x="751" y="369" width="8" height="9" rx="2"/><rect x="759" y="371" width="8" height="8" rx="2"/>
+      </g>
+      <rect x="1060" y="322" width="174" height="42" fill="none" stroke="#A0AEC0" stroke-width="1.4" stroke-dasharray="5 4"/>
+      <rect x="1072" y="334" width="18" height="18" fill="none" stroke="#718096" stroke-width="1.2"/>
+      <g fill="#718096">
+        <rect x="1075" y="337" width="4" height="4"/><rect x="1083" y="337" width="4" height="4"/><rect x="1079" y="342" width="4" height="4"/><rect x="1075" y="347" width="4" height="4"/><rect x="1083" y="347" width="4" height="4"/>
+      </g>
+      <text x="1096" y="348" font-size="10.5" fill="#718096">激光 DPM 追溯码</text>
+      <rect x="1252" y="290" width="72" height="84" fill="#0E7C86" opacity="0.92"/>
+    </g>
+    <!-- 重心标记（不裁剪，完整绘制） -->
+    <circle cx="826" cy="290" r="8" fill="#0E7C86"/>
+    <path d="M 826 290 L 826 282 A 8 8 0 0 1 834 290 Z" fill="#FFFFFF"/>
+    <path d="M 826 290 L 826 298 A 8 8 0 0 1 818 290 Z" fill="#FFFFFF"/>
+    <line x1="842" y1="272" x2="830" y2="286" stroke="#0E7C86" stroke-width="1.4"/>
+    <g stroke="#8A97A5" stroke-width="1.4" font-size="12" fill="#8A97A5">
+      <line x1="700" y1="410" x2="1420" y2="410"/>
+      <g stroke-width="1.6">
+        <line x1="700" y1="402" x2="700" y2="418" stroke="#0E7C86"/><line x1="760" y1="404" x2="760" y2="416"/><line x1="820" y1="404" x2="820" y2="416"/><line x1="880" y1="404" x2="880" y2="416"/>
+        <line x1="940" y1="404" x2="940" y2="416"/><line x1="1000" y1="404" x2="1000" y2="416"/><line x1="1060" y1="404" x2="1060" y2="416"/><line x1="1120" y1="404" x2="1120" y2="416"/>
+        <line x1="1180" y1="404" x2="1180" y2="416"/><line x1="1240" y1="404" x2="1240" y2="416"/><line x1="1300" y1="404" x2="1300" y2="416"/><line x1="1360" y1="404" x2="1360" y2="416"/>
+        <line x1="1420" y1="402" x2="1420" y2="418" stroke="#0E7C86"/>
+      </g>
+      <text x="694" y="434" fill="#0E7C86" font-weight="700">0</text><text x="754" y="434">10</text><text x="814" y="434">20</text>
+      <text x="874" y="434">30</text><text x="934" y="434">40</text><text x="994" y="434">50</text>
+      <text x="1054" y="434">60</text><text x="1114" y="434">70</text><text x="1174" y="434">80</text>
+      <text x="1234" y="434">90</text><text x="1291" y="434">100</text><text x="1351" y="434">110</text><text x="1406" y="434" fill="#0E7C86" font-weight="700">120</text>
+    </g>
+    <text x="700" y="458" font-size="12" fill="#718096">上：内部堆叠 头端盖→钨配重环→电池→PCB→灌封→天线 ｜ 下：外观分区 栅网带→标识区→色环（与 v1 一致）</text>
+    <g font-size="15" font-weight="700" text-anchor="middle" fill="#fff">
+      <circle cx="826" cy="227" r="12" fill="#0E7C86"/><text x="826" y="232">①</text>
+      <circle cx="741" cy="350" r="12" fill="#0E7C86"/><text x="741" y="355">③</text>
+      <circle cx="846" cy="264" r="12" fill="#0E7C86"/><text x="846" y="269">④</text>
+      <circle cx="1382" cy="226" r="12" fill="#0E7C86"/><text x="1382" y="231">⑥</text>
+      <circle cx="1288" cy="332" r="12" fill="#0E7C86"/><text x="1288" y="337">⑦</text>
+    </g>
+  </g>
+
+  <!-- ==================== 右下：姿态示意 484-668 ==================== -->
+  <text x="700" y="506" font-size="19" font-weight="700" fill="#0E7C86">网胃内常态姿态（示意，非比例）</text>
+  <g>
+    <rect x="700" y="524" width="310" height="136" rx="68" fill="#F5F8FA" stroke="#E2E8F0" stroke-width="1.5"/>
+    <text x="964" y="548" font-size="11" fill="#A0AEC0">半固相</text>
+    <text x="964" y="592" font-size="11" fill="#0E7C86">液相</text>
+    <line x1="706" y1="600" x2="1004" y2="600" stroke="#0E7C86" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <rect x="836" y="536" width="26" height="110" rx="13" fill="#FFFFFF" stroke="#4A5568" stroke-width="2"/>
+    <rect x="836" y="552" width="26" height="7" fill="#0E7C86" opacity="0.9"/>
+    <circle cx="849" cy="627" r="5" fill="#0E7C86"/>
+    <path d="M 849 627 L 849 622 A 5 5 0 0 1 854 627 Z" fill="#FFFFFF"/>
+    <path d="M 849 627 L 849 632 A 5 5 0 0 1 844 627 Z" fill="#FFFFFF"/>
+    <circle cx="849" cy="650" r="4.5" fill="#9FB4C6" stroke="#2D3748" stroke-width="1.5"/>
+    <line x1="886" y1="584" x2="886" y2="646" stroke="#0E7C86" stroke-width="2"/>
+    <path d="M 881 646 L 891 646 L 886 656 Z" fill="#0E7C86"/>
+    <text x="894" y="620" font-size="11" fill="#0E7C86">重力</text>
+    <line x1="812" y1="646" x2="812" y2="584" stroke="#A0AEC0" stroke-width="2"/>
+    <path d="M 807 584 L 817 584 L 812 574 Z" fill="#A0AEC0"/>
+    <text x="784" y="620" font-size="11" fill="#A0AEC0">浮力</text>
+    <g font-size="13" fill="#4A5568">
+      <text x="1040" y="548">重心位于头端钨环，距窗端 ≈19 mm</text>
+      <text x="1040" y="572">姿态目标：敏感窗恒朝下浸入液相</text>
+      <text x="1040" y="596">验证：X 光/回收姿态统计（v1 §6.2 沿用）</text>
+    </g>
+  </g>
+
+  <!-- ==================== 变更对照表 684-1000 ==================== -->
+  <text x="40" y="706" font-size="16" font-weight="700" fill="#0E7C86">v1 → v2.0 变更对照（表面分区不变，变更集中于配重布局与头部窗结构）</text>
+  <g font-size="14" font-weight="700">
+    <text x="64" y="736" fill="#0E7C86">#</text>
+    <text x="104" y="736" fill="#0E7C86">维度</text>
+    <text x="330" y="736" fill="#2D3748">v1 · 2026-10-02 定稿</text>
+    <text x="790" y="736" fill="#2D3748">v2.0 · 本次整合</text>
+    <text x="1150" y="736" fill="#2D3748">依据</text>
+  </g>
+  <line x1="40" y1="748" x2="1440" y2="748" stroke="#D8E2E8" stroke-width="1.5"/>
+  <g font-size="12.5">
+    <text x="64" y="770" fill="#0E7C86" font-weight="700">①</text><text x="104" y="770" fill="#1A202C">配重布局</text>
+    <text x="330" y="770" fill="#4A5568">钨环在尾部 x∈[46,54]，挤占尾穹顶天线净空；<tspan x="330" dy="16">固态版「尾部配重」与「窗朝下」目标矛盾</tspan></text>
+    <text x="790" y="770" fill="#1A202C">钨复合端盖环，头端 d14–28（≈94 g，占 43%）；<tspan x="790" dy="16">两版统一头重，窗端恒朝下</tspan></text>
+    <text x="1150" y="770" fill="#4A5568">外部建议：偏心配重集中于敏感窗端</text>
+    <line x1="40" y1="794" x2="1440" y2="794" stroke="#EDF1F4"/>
+
+    <text x="64" y="802" fill="#0E7C86" font-weight="700">②</text><text x="104" y="802" fill="#1A202C">固态感测窗</text>
+    <text x="330" y="802" fill="#4A5568">φ13 平窗 + 6 道浅缝（0.55）</text>
+    <text x="790" y="802" fill="#1A202C">φ13 平窗 + 40–80 目 316L 滤网 + 感测腔（深 4）；<tspan x="790" dy="16">浅缝取消</tspan></text>
+    <text x="1150" y="802" fill="#4A5568">建议主力「滤网+小腔室」；大窗仍优于侧窗</text>
+    <line x1="40" y1="826" x2="1440" y2="826" stroke="#EDF1F4"/>
+
+    <text x="64" y="834" fill="#0E7C86" font-weight="700">③</text><text x="104" y="834" fill="#1A202C">玻璃版头部</text>
+    <text x="330" y="834" fill="#4A5568">球泡越顶 1.5 + 8 道深栅槽</text>
+    <text x="790" y="834" fill="#1A202C">维持；栅槽即粗滤（孔当量 φ1.2），不叠细网</text>
+    <text x="1150" y="834" fill="#4A5568">SM3152：膜面附着=漂移主因，靠液流冲刷自洁</text>
+    <line x1="40" y1="858" x2="1440" y2="858" stroke="#EDF1F4"/>
+
+    <text x="64" y="866" fill="#0E7C86" font-weight="700">④</text><text x="104" y="866" fill="#1A202C">密度承诺</text>
+    <text x="330" y="866" fill="#4A5568">比重 ≥1.5</text>
+    <text x="790" y="866" fill="#1A202C">≥2.0（220 g ÷ 68.2 cm³ ≈ 3.2）</text>
+    <text x="1150" y="866" fill="#4A5568">建议 ≥2.0–2.5；纤细身形天然达标</text>
+    <line x1="40" y1="890" x2="1440" y2="890" stroke="#EDF1F4"/>
+
+    <text x="64" y="898" fill="#0E7C86" font-weight="700">⑤</text><text x="104" y="898" fill="#1A202C">端盖密封</text>
+    <text x="330" y="898" fill="#4A5568">锥形硅胶 + 医用环氧灌封</text>
+    <text x="790" y="898" fill="#1A202C">+ 端盖接缝 O 圈（EPDM/硅胶阶段 0 定）；IP68 目标</text>
+    <text x="1150" y="898" fill="#4A5568">建议 O 圈密封；玻璃版电极灌封不变</text>
+    <line x1="40" y1="922" x2="1440" y2="922" stroke="#EDF1F4"/>
+
+    <text x="64" y="930" fill="#0E7C86" font-weight="700">⑥</text><text x="104" y="930" fill="#1A202C">天线净空</text>
+    <text x="330" y="930" fill="#4A5568">尾穹顶内配重环与天线争空间</text>
+    <text x="790" y="930" fill="#1A202C">尾顶纯天线区，距头端金属 ≥90</text>
+    <text x="1150" y="930" fill="#4A5568">建议：天线远离金属配重</text>
+    <line x1="40" y1="954" x2="1440" y2="954" stroke="#EDF1F4"/>
+
+    <text x="64" y="962" fill="#0E7C86" font-weight="700">⑦</text><text x="104" y="962" fill="#1A202C">表面分区</text>
+    <text x="330" y="962" fill="#4A5568">栅网带 1.5–10.5 · 标识 60–89 · 色环 92–104</text>
+    <text x="790" y="962" fill="#1A202C">全部不变（换模只动端盖件）</text>
+    <text x="1150" y="962" fill="#4A5568">v1.7 产品族速识体系延续</text>
+    <line x1="40" y1="986" x2="1440" y2="986" stroke="#EDF1F4"/>
+  </g>
+  <text x="40" y="1022" font-size="12" fill="#718096">处置汇总：采纳 7 项 · 调整 5 项（端面窗替代侧窗 / 总重锚 220 g / φ28×120 维持 / POM-C 列量产评估 / PEG 涂层列试验矩阵）· 不采纳 3 项（铅合金配重 / 间歇加热自清洁 / 微孔阵列与环形缝窗不入基准）</text>
+  <text x="40" y="1044" font-size="12" fill="#A0AEC0">逐项理由与证据分级见《2026-10-04-外观设计v2.0-结构整合说明.md》 · 概念剖面非工程图纸 · 外部机械建议为转述内容，断言按「实证/强旁证/建议值」分级 · 尺寸单位 mm · 2026-10-04 · 外观概念/06-外观v2.0</text>
+</svg>

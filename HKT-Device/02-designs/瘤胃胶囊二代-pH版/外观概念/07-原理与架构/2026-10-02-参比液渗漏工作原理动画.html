@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>玻璃复合 pH 电极工作原理 · 动画讲解</title>
+<style>
+  :root{
+    --teal:#0E7C86; --ink:#1A202C; --gray:#718096; --line:#E2E8F0;
+    --brine:#C9A96A; --rumen:#EAF4F4; --warn:#C05A3A; --bg:#FCFCFB;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--ink); font-family:-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; padding:28px 34px;}
+  h1{font-size:24px; margin-bottom:4px;}
+  .sub{color:var(--gray); font-size:13px; margin-bottom:18px;}
+  .stage-wrap{display:flex; gap:22px; align-items:flex-start;}
+  .stage{position:relative; width:640px; height:560px; background:#fff; border:1.5px solid var(--line); border-radius:14px; overflow:hidden; flex:none;}
+  .side{flex:1; display:flex; flex-direction:column; gap:14px;}
+  .panel{background:#fff; border:1.5px solid var(--line); border-radius:12px; padding:14px 16px;}
+  .panel h3{font-size:15px; color:var(--teal); margin-bottom:6px;}
+  .panel p{font-size:13.5px; line-height:1.65; color:#3a4656;}
+  .panel.dim{opacity:.28; transition:opacity .5s;}
+  .panel.on{opacity:1;}
+  .ctrl{display:flex; gap:10px; margin-top:2px;}
+  button{border:1.5px solid var(--teal); background:#fff; color:var(--teal); font-size:14px; padding:8px 18px; border-radius:9px; cursor:pointer; font-weight:600;}
+  button.main{background:var(--teal); color:#fff;}
+  .caption{position:absolute; left:0; right:0; bottom:0; padding:10px 16px; background:rgba(14,124,134,.06); border-top:1px solid var(--line); font-size:13.5px; min-height:52px; display:flex; align-items:center;}
+  /* ===== SVG 内部动画类 ===== */
+  .ion{animation:ionJitter 2.2s ease-in-out infinite;}
+  @keyframes ionJitter{0%,100%{transform:translate(0,0)}25%{transform:translate(3px,-4px)}50%{transform:translate(-3px,2px)}75%{transform:translate(2px,4px)}}
+  .leak{animation:leakDrop 2.4s linear infinite; opacity:0;}
+  @keyframes leakDrop{
+    0%{transform:translateY(0); opacity:0}
+    15%{opacity:1}
+    80%{opacity:1}
+    100%{transform:translateY(46px); opacity:0}
+  }
+  .mV{animation:mVwobble 3s ease-in-out infinite;}
+  @keyframes mVwobble{0%,100%{stroke-dashoffset:0}50%{stroke-dashoffset:-14}}
+  .blink-slow{animation:blink 1.6s ease-in-out infinite;}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+</style>
+</head>
+<body>
+<h1>玻璃复合 pH 电极：它怎么测酸碱，参比液为什么会"漏"</h1>
+<div class="sub">动画分四步 · 每步对应右侧一段讲解 · 顺序播放即可理解全部原理</div>
+
+<div class="stage-wrap">
+  <!-- ============ 舞台 SVG ============ -->
+  <div class="stage">
+  <svg id="scene" viewBox="0 0 640 560" width="640" height="560">
+    <defs>
+      <clipPath id="beakerClip"><rect x="20" y="150" width="600" height="330" rx="14"/></clipPath>
+      <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10 z" fill="#C05A3A"/>
+      </marker>
+      <marker id="arrowT" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10 z" fill="#0E7C86"/>
+      </marker>
+    </defs>
+
+    <!-- 烧杯（瘤胃环境抽象） -->
+    <rect x="20" y="150" width="600" height="330" rx="14" fill="#EAF4F4" stroke="#BFDDE0" stroke-width="1.5"/>
+    <path d="M22 176 Q 180 164 340 176 Q 500 188 618 172" fill="none" stroke="#7FBFC6" stroke-width="2"/>
+    <text x="34" y="212" font-size="13" fill="#5C8A90">瘤胃液（酸碱度随采食波动）</text>
+    <text x="34" y="468" font-size="11.5" fill="#8FB3B7">示意图：非真实比例</text>
+
+    <!-- 悬浮离子（动画 jitter） -->
+    <g id="ions">
+      <g class="ion"><circle cx="90" cy="260" r="4" fill="#5C8A90"/></g>
+      <g class="ion" style="animation-delay:.4s"><circle cx="560" cy="300" r="5" fill="#5C8A90"/></g>
+      <g class="ion" style="animation-delay:.9s"><circle cx="500" cy="430" r="4" fill="#5C8A90"/></g>
+      <g class="ion" style="animation-delay:1.3s"><circle cx="70" cy="420" r="3.5" fill="#5C8A90"/></g>
+      <g class="ion" style="animation-delay:.6s"><circle cx="580" cy="440" r="3.5" fill="#5C8A90"/></g>
+    </g>
+
+    <!-- 电极组合体（盖子+两根杆） -->
+    <g id="electrode">
+      <rect x="256" y="58" width="118" height="30" rx="7" fill="#DCE6EE" stroke="#4A5568" stroke-width="2.5"/>
+      <text x="384" y="78" font-size="13" fill="#4A5568">接毫伏表 →（读出 pH）</text>
+      <!-- 玻璃杆 -->
+      <rect x="262" y="88" width="52" height="112" fill="#F5F7F9" stroke="#4A5568" stroke-width="2.5"/>
+      <!-- 玻璃泡 -->
+      <path d="M262 200 Q 262 252 288 252 Q 314 252 314 200 Z" fill="#C9DBEA" stroke="#2D3748" stroke-width="2.5"/>
+      <!-- 参比杆 -->
+      <rect x="352" y="88" width="52" height="132" fill="#FDFBF7" stroke="#8A7B66" stroke-width="2.5"/>
+      <!-- 参比内部（KCl 液 + 银丝） -->
+      <rect x="358" y="94" width="40" height="118" fill="#C9A96A" opacity="0.55"/>
+      <rect x="370" y="98" width="16" height="80" rx="3" fill="#B8BEC4" stroke="#5F7182" stroke-width="1.2"/>
+      <!-- 多孔渗漏口 -->
+      <rect x="352" y="206" width="52" height="14" fill="#D8CDBB" stroke="#8A7B66" stroke-width="1.8"/>
+    </g>
+
+    <!-- 步骤高亮元素（初始隐藏，由 JS 控制显隐/动画） -->
+    <!-- S1: H+ 离子撞玻璃泡 -->
+    <g id="s1" opacity="0">
+      <g fill="#C05A3A">
+        <circle class="ion" cx="252" cy="228" r="4.5"/>
+        <circle class="ion" style="animation-delay:.5s" cx="246" cy="210" r="3.5"/>
+        <circle class="ion" style="animation-delay:1s" cx="326" cy="222" r="4.5"/>
+        <circle class="ion" style="animation-delay:1.4s" cx="330" cy="204" r="3.5"/>
+      </g>
+      <text x="150" y="278" font-size="13.5" fill="#C05A3A" font-weight="600">H⁺ 聚集到玻璃膜表面</text>
+    </g>
+    <!-- S2: 玻璃泡内侧电位 → 毫伏表 -->
+    <g id="s2" opacity="0">
+      <path d="M288 200 L288 120" stroke="#0E7C86" stroke-width="2" stroke-dasharray="6 5" class="mV"/>
+      <path d="M396 160 L470 160 L470 96" stroke="#0E7C86" stroke-width="2" stroke-dasharray="6 5" fill="none" class="mV"/>
+      <text x="26" y="112" font-size="13.5" fill="#0E7C86" font-weight="600">H⁺ 多少 → 电压变多少</text>
+      <text x="26" y="130" font-size="13.5" fill="#0E7C86" font-weight="600">（约 59mV/pH）</text>
+    </g>
+    <!-- S3: 参比"零点" -->
+    <g id="s3" opacity="0">
+      <circle cx="396" cy="148" r="30" fill="none" stroke="#C9A96A" stroke-width="2.5" stroke-dasharray="5 4"/>
+      <text x="446" y="142" font-size="13.5" fill="#8A6A3A" font-weight="600">参比 = 标尺的"零点"</text>
+      <text x="446" y="160" font-size="13" fill="#8A6A3A">没有零点，电压读数无意义</text>
+    </g>
+    <!-- S4: 渗漏（永久动画由 CSS .leak 常驻，这里加标记） -->
+    <g id="s4" opacity="0">
+      <circle cx="396" cy="215" r="30" fill="none" stroke="#C05A3A" stroke-width="2" stroke-dasharray="6 4" class="blink-slow"/>
+      <text x="446" y="212" font-size="13.5" fill="#C05A3A" font-weight="600">漏口：参比液离子向外渗</text>
+      <text x="446" y="230" font-size="13" fill="#C05A3A">（不漏无法导电，漏完即失效）</text>
+    </g>
+    <!-- 渗漏粒子（常驻 CSS 动画，S4 时显示） -->
+    <g id="leaks" opacity="0">
+      <g fill="#C05A3A">
+        <circle class="leak" cx="366" cy="222" r="3.2"/>
+        <circle class="leak" style="animation-delay:.8s" cx="392" cy="222" r="3.2"/>
+        <circle class="leak" style="animation-delay:1.6s" cx="418" cy="222" r="3.2"/>
+      </g>
+    </g>
+  </svg>
+  <div class="caption" id="caption">点击"播放"按步骤演示</div>
+  </div>
+
+  <!-- ============ 右侧讲解面板 ============ -->
+  <div class="side">
+    <div class="ctrl">
+      <button class="main" id="btnPlay">▶ 播放四步动画</button>
+      <button id="btnReplay">↺ 重播</button>
+    </div>
+    <div class="panel" id="p1"><h3>第 1 步 · 瘤胃液里的 H⁺ 撞上玻璃泡</h3>
+      <p>玻璃泡表面是一层特殊玻璃膜，泡在液体里时会吸附液体中的氢离子（H⁺）。瘤胃液酸碱度不同，H⁺ 的数量就不同——酸度高（pH 低），膜表面聚集的 H⁺ 就多。</p></div>
+    <div class="panel" id="p2"><h3>第 2 步 · H⁺ 数量变成电压信号</h3>
+      <p>玻璃膜内外 H⁺ 数量不一致时，膜两侧会产生一个微小的电位差，遵循能斯特方程：<b>每差 1 个 pH 单位，电压变化约 59 毫伏</b>。所以只要量出这个电压，就等于量出了 pH。</p></div>
+    <div class="panel" id="p3"><h3>第 3 步 · 但电压必须"对着零点量"——参比电极登场</h3>
+      <p>电压不能凭空量，得有一个稳定的基准点。参比电极内部封着氯化钾参比液和一根银-氯化银丝，提供一个<b>恒定不变的"标尺零点"</b>。玻璃泡测的电压，就是相对这个零点读出来的。</p></div>
+    <div class="panel" id="p4"><h3>第 4 步 · 零点要"活着"，参比液必须缓慢向外渗</h3>
+      <p>参比液和外界的瘤胃液之间靠一个<b>多孔陶瓷漏口</b>连接——离子通过它缓慢渗透，才能形成导电回路，零点才成立。<b>漏，是原理要求的</b>。但参比液总量固定，漏完的那天零点消失、读数作废——这就是"pH 电极是半耗材、150 天有效期"的根源。</p></div>
+    <div class="panel" style="background:#F0F7F8; border-color:#BFE0E3;">
+      <h3>所以，对策只有两条</h3>
+      <p><b>路线 A 攻坚</b>：把"沙漏"改成按需滴漏的定量阀（间断式参比液，镍钛阀每次测量才开阀放一点）——学术界实测 2 年；<br><b>路线 B</b>：干脆不用液体零点（固态芯片参比）——但瘤胃高腐蚀环境下的漂移是另一个待解难题。</p></div>
+  </div>
+</div>
+
+<script>
+const steps = [
+  {ids:['s1'], panels:['p1'], cap:'第 1 步：瘤胃液里的 H⁺（红点）向玻璃泡表面聚集——酸碱度不同，聚集量不同。', hold:5200},
+  {ids:['s2'], panels:['p2'], cap:'第 2 步：玻璃膜两侧的 H⁺ 差产生微小电压——每 1 个 pH 单位约 59 毫伏。量电压 = 量 pH。', hold:5200},
+  {ids:['s3'], panels:['p3'], cap:'第 3 步：电压要对着"零点"量——参比电极内部的参比液+银丝提供恒定基准。', hold:5200},
+  {ids:['s4','leaks'], panels:['p4'], cap:'第 4 步：零点要导电才成立 → 参比液通过多孔陶瓷口缓慢外渗（红点）。漏是原理要求，但漏完即失效——这就是 150 天的来源。', hold:9000},
+];
+const $ = id => document.getElementById(id);
+let timers = [];
+function reset(){
+  timers.forEach(clearTimeout); timers = [];
+  steps.forEach(s => s.ids.forEach(id => $(id).setAttribute('opacity','0')));
+  steps.forEach(s => s.panels.forEach(id => { $(id).classList.remove('on'); $(id).classList.add('dim'); }));
+  $('caption').textContent = '点击"播放"按步骤演示';
+}
+function play(){
+  reset();
+  let t = 400;
+  let shown = [];   // 已出现过的 SVG 标注组
+  steps.forEach((s, i) => {
+    timers.push(setTimeout(() => {
+      // 前步标注降为淡显（保留上下文），当前步全亮
+      shown.forEach(id => $(id).setAttribute('opacity','0.28'));
+      s.ids.forEach(id => $(id).setAttribute('opacity','1'));
+      shown = shown.concat(s.ids);
+      // 面板：已过的降 0.55，当前全亮
+      steps.forEach(x => x.panels.forEach(id => { $(id).classList.remove('on'); $(id).style.opacity = 0.55; }));
+      s.panels.forEach(id => { $(id).classList.add('on'); $(id).style.opacity = 1; });
+      $('caption').textContent = s.cap;
+    }, t));
+    t += s.hold;
+  });
+  timers.push(setTimeout(() => { $('caption').textContent = '演示完毕——要延长寿命：A=定量阀（间断式参比液），B=无液固态参比'; }, t));
+}
+$('btnPlay').addEventListener('click', play);
+$('btnReplay').addEventListener('click', play);
+// 自动开播一次
+setTimeout(play, 600);
+</script>
+</body>
+</html>
