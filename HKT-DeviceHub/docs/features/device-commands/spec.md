@@ -11,6 +11,7 @@
 **v3.5 修订记录**（2026-11-23）：M0 真机定案回写——§7.2 提交契约改 `RawDownlink`+`params.payload`（规则链 v31 直通，fPort/confirmed 硬编码不再传）；§6 fPort 降为信息性字段；§5.3 ACK 归属改 FIFO-最旧（见 §5.3 修订注）。
 > **v2.2 修订记录**（2026-11-22）：用户裁决补齐命令监管缺口——§1 范围内新增 console `#/commands` 监管视图；§5.2 删除 v1 残留 ALTER（间隔列 V3 已建）；§9 增验收第 13 条。
 > **v3.4 修订记录**（2026-11-22）：用户追裁决 Task 9 选 A 案——推翻「console 不新建后端端点」约束（与"全局命令列表"目标互斥），§4 表新增运维只读端点 `GET /api/v1/commands` 一行（**标注 console/ops only，工单②不消费，command-api-contract 不动**）；§1 监管视图描述同步改写。
+> **v3.6 修订记录**（2026-12-01）：用户裁决上报间隔下限由平台收窄的 10 分钟放开到固件范围 **1 分钟**（硬件已确认支持）——§4 payload 注释与 §8 编码表同步；控制台对低于 30 分钟的取值保留电池警示文案。同批（MR !10）：`device_commands.operator` 签发人留痕（V10，可选请求头 `X-Operator`，见 command-api-contract.md §1.1）与按机型默认能力段（V11）。
 
 ## 1. 目标与范围
 
@@ -95,9 +96,9 @@ livestock-server ──POST /api/v1/devices/{id}/commands（X-Project 头）─�
 - `payload` 按 command 由 DeviceHub 校验并编码为下行帧（§8）——**业务侧传结构化字段，不传裸 hex**。`setReportConfig` 的 payload schema（字段名/单位为契约的一部分）：
   ```json
   {"runMode": 1,
-   "idleReportIntervalMinutes": 30,          // 10~1440
+   "idleReportIntervalMinutes": 30,          // 1~1440（v3.6；v3.5 及之前为 10~1440）
    "slots": [                                 // runMode=1 时必填，1~2 项
-     {"start":"06:00","end":"20:00","intervalMinutes":30},  // interval 10~1440；start!=end；两时段（跨午夜展开后）不得重叠
+     {"start":"06:00","end":"20:00","intervalMinutes":30},  // interval 1~1440（v3.6）；start!=end；两时段（跨午夜展开后）不得重叠
      {"start":"20:00","end":"06:00","intervalMinutes":60}   // 可省略：单时段时平台复制到槽2（同值槽不重复触发，固件 else-if 实据）
    ]}
   ```
@@ -264,7 +265,7 @@ CREATE INDEX idx_device_commands_tbrpc  ON device_commands (tb_rpc_id);
 | command | 帧结构 | DeviceHub 侧前置校验（早于固件的 1~1440 丢弃保护） |
 | --- | --- | --- |
 | `setTimeSync` | `68 6B 74 01 <seq> 80 YY MM DD HH MM SS`（**12B**，v2 修正；**MM=0~11 0-based**，v2 修正） | 时间由服务器生成（UTC+8 墙钟，与固件 `systime` 语义一致），不接受业务传值；副作用：触发立即 GPS 定位+上报 |
-| `setReportConfig` | `68 6B 74 01 <seq> 39 <runMode> <i1:u16> <s1h> <s1m> <e1h> <e1m> <i2:u16> <s2h> <s2m> <e2h> <e2m> <idle:u16>`（21B） | runMode∈{0,1}；间隔统一 **10~1440**（平台保守口径，固件为 1~1440——<10min 严重折损电池寿命承诺，平台不提供入口）；runMode=1 时 HH<24、MM<60，**start≠end**（固件 start==end 语义=永不回落 idle 的永久切换，平台拒绝），两时段跨午夜展开后不得重叠；**runMode=0 时平台将双时段槽 12 字节（i1/s1/e1/i2/s2/e2）置零，type/runMode/idle 保留真实值**（v2.1 评审修订：固件对 runMode=0 仍校验 idle∈[1,1440]，idle 置零必触发 `__config_fail` 静默丢弃；置零槽位防占位值在切回 runMode=1 时复活，固件 F4） |
+| `setReportConfig` | `68 6B 74 01 <seq> 39 <runMode> <i1:u16> <s1h> <s1m> <e1h> <e1m> <i2:u16> <s2h> <s2m> <e2h> <e2m> <idle:u16>`（21B） | runMode∈{0,1}；间隔统一 **1~1440**（v3.6，2026-12-01 用户裁决：与固件范围一致，硬件已确认支持 1 分钟上报；v3.5 及之前平台收窄为 10~1440，理由是 <10min 严重折损电池寿命承诺——控制台对低于 30 分钟的取值仍显示电池警示）；runMode=1 时 HH<24、MM<60，**start≠end**（固件 start==end 语义=永不回落 idle 的永久切换，平台拒绝），两时段跨午夜展开后不得重叠；**runMode=0 时平台将双时段槽 12 字节（i1/s1/e1/i2/s2/e2）置零，type/runMode/idle 保留真实值**（v2.1 评审修订：固件对 runMode=0 仍校验 idle∈[1,1440]，idle 置零必触发 `__config_fail` 静默丢弃；置零槽位防占位值在切回 runMode=1 时复活，固件 F4） |
 
 双时段（runMode=1）为一期范围（D3=B 裁决）；其设备端生效性为条件性结论，以 M0 双时段判决实验终裁（§3 步骤 6）——**UI 侧无论终裁结果先全量实现**（分支B 成立时 livestock 展示口径降级为"已写入，设备端按固件优化进度生效"，不撤功能）。
 

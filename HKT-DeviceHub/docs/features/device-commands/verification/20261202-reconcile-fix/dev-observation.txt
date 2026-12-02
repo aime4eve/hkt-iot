@@ -1,0 +1,29 @@
+# dev observation after deploying fe008f05 (reconcile only against the newest acknowledged command per device)
+captured at: 2026-12-02 00:48:38 UTC (= 08:48:38 CST; the dev host clock runs in UTC)
+container started (UTC): 2026-12-02T00:44:45.72042953Z
+
+## device expected-interval column right now (id, seconds, last frame CST)
+56 | 1800 | 12-02 08:24:18
+74 | 1800 | 12-01 15:12:05
+
+## acknowledged setReportConfig rows per device (id | idle minutes | acked CST) — device 74 holds four different values
+56 | 283 | 20 | 12-01 09:53:17
+56 | 284 | 30 | 12-01 09:53:47
+74 | 285 | 10 | 12-01 11:27:15
+74 | 286 | 1 | 12-01 14:00:14
+74 | 287 | 10 | 12-01 14:06:10
+74 | 288 | 30 | 12-01 14:39:10
+
+## every reconcile rewrite since the container started (UTC log time)
+2026-12-02T00:45:45.155  device 74 -> 1800s (command 288)
+
+## reaper scan summaries since the container started (UTC log time)
+2026-12-02T00:45:45.377  reconciled=1
+2026-12-02T00:46:15.574  reconciled=0
+2026-12-02T00:46:45.761  reconciled=0
+2026-12-02T00:47:15.923  reconciled=0
+2026-12-02T00:47:46.081  reconciled=0
+2026-12-02T00:48:16.230  reconciled=0
+
+## application ERROR / Exception lines since start (Nacos client noise excluded)
+0
