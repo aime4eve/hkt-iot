@@ -15,6 +15,9 @@ Sub-commands
             ends in the 503/FAILED failure path) — never a real device.
   realtime  device 57 end to end THROUGH THE CONSOLE: idle=20 -> ACKED, then
             restore idle=30 -> ACKED, read-back frames taken from TB telemetry.
+  dualslot  advanced mode (runMode=1, one 60-minute slot at 10 minutes, idle 30)
+            through the console on the real device (--device), one in-slot uplink
+            observed, then runMode=0 / idle=30 restored through the console.
   restore   safety net: device 57 back on runMode=0 / idle=30. Decides on BOTH
             the DeviceHub expected-interval column and the newest 0x39
             read-back frame — a lost ACK can leave the device on 20 min while
@@ -26,7 +29,7 @@ Red lines baked in (prompt 2026-11-23 §1):
   - ThingsBoard read-only; no credential ever lands in an evidence file.
 
 usage (from HKT-DeviceHub/):
-  python3 scripts/verify/console_send_20261123.py <smoke|rest|realtime|restore> \
+  python3 scripts/verify/console_send_20261123.py <smoke|rest|realtime|dualslot|restore> \
       --base http://127.0.0.1:8080 \
       --out docs/features/device-commands/verification/20261123-console-send
 """
@@ -1123,6 +1126,214 @@ def cmd_restore(_args):
           device_interval(other)[0], device_interval(other)[0] == 1800)
 
 
+# ------------------------------------------- dual-slot (advanced mode) on a real device
+
+def console_submit(page, dev_id):
+    """Click the composer's confirm button and capture the create request + response.
+    The caller fills the form first (console_create() is the fixed-interval case)."""
+    with page.expect_response(lambda r: r.request.method == "POST"
+                              and r.url.endswith("/api/v1/devices/%d/commands" % dev_id), timeout=60000) as resp:
+        page.click("#modalConfirm")
+    r = resp.value
+    return {"status": r.status, "body": r.json(), "requestBody": r.request.post_data_json,
+            "xOperator": r.request.headers.get("x-operator")}
+
+
+def newest_readback_after(acked_iso, want, wait_s=150):
+    """Newest 0x39 read-back at/after an ACK, polled until it satisfies `want(rb)` or the
+    wait runs out. Returns (ts, readback) or None."""
+    since = iso_ms(acked_iso) - 2000
+    deadline, newest = time.time() + wait_s, None
+    while True:
+        hits = readbacks(DEV["tb"], since)
+        newest = hits[-1] if hits else newest
+        if newest and want(newest[1]):
+            return newest
+        if time.time() >= deadline:
+            return newest
+        time.sleep(10)
+
+
+def cmd_dualslot(_args):
+    """Advanced mode (runMode=1, one slot) THROUGH THE CONSOLE on the real device: one
+    in-slot uplink observed, then runMode=0 / idle=30 restored through the console too.
+    The firmware schedule itself was settled by the M0 probe on 2026-11-23
+    (m0-real-device-probe.md); proven here is the composer -> validator -> queue ->
+    ACK -> expected interval -> read-back path of this feature."""
+    from playwright.sync_api import sync_playwright
+    errors, reqs = [], []
+    cst = timezone(timedelta(hours=8))
+    now = datetime.now(cst)
+    start = (now + timedelta(minutes=12)).replace(second=0, microsecond=0)
+    end = start + timedelta(minutes=60)
+    slot = {"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M"), "intervalMinutes": 10}
+    want_payload = {"runMode": 1, "idleReportIntervalMinutes": 30, "slots": [slot]}
+    if DEV["id"] != D57["id"]:
+        record_designated_device_offline()
+    interval, last_frame = device_interval(DEV["id"])
+    flying = in_flight(DEV["id"])
+    pre_ok = interval == 1800 and not flying
+    check("V-S1.0", "前置：设备 %d 期望间隔 1800s 且无在途命令（不满足则不发，避免与在途命令互相替换）" % DEV["id"],
+          {"expectedInterval": interval, "lastFrameAt": last_frame, "now": now.isoformat(timespec="seconds"),
+           "slot": slot, "inFlight": [(c["commandId"], c["status"]) for c in flying]}, pre_ok)
+    if not pre_ok:
+        return
+    acked1, acked2, in_slot = {}, {}, None
+    try:
+        with sync_playwright() as p:
+            browser = launch(p)
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN",
+                                      timezone_id="Asia/Shanghai")
+            ctx.add_init_script("localStorage.setItem('hkt-console-operator', '%s');" % OPERATOR)
+            page = ctx.new_page()
+            attach(page, errors, reqs)
+            open_ledger(page)
+
+            # ---- V-S1: one 60-minute slot every 10 minutes, idle 30, from the ledger row button
+            open_composer_from_row(page, DEV["eui"])
+            page.click("#csAdv summary")
+            page.wait_for_function("document.querySelector('#csAdv').open === true", timeout=10000)
+            s1 = page.locator('#modalTarget .cmd-slot[data-cs-slot="0"]')
+            s1.locator(".cs-int").fill("10")
+            s1.locator(".cs-start").fill(slot["start"])
+            s1.locator(".cs-end").fill(slot["end"])
+            page.fill("#csFree", "30")
+            page.wait_for_timeout(400)
+            preview, payload_txt = preview_text(page), payload_text(page)
+            confirm_disabled = page.eval_on_selector("#modalConfirm", "el => el.disabled")
+            check("V-S1.1", "高级模式表单：时段 1 = 每 10 分钟 / %s–%s，空闲 30 → 预览与载荷预览一致、「确认下发」可点"
+                  % (slot["start"], slot["end"]),
+                  {"preview": preview, "payloadPreview": payload_txt, "confirmDisabled": confirm_disabled},
+                  (slot["start"] + "–" + slot["end"]) in preview and "10 分钟" in preview
+                  and '"runMode":1' in payload_txt and confirm_disabled is False,
+                  evidence=shot(page, "V-S1.1-advanced-form"))
+            budget()
+            c1 = console_submit(page, DEV["id"])
+            cid1 = (c1["body"] or {}).get("commandId")
+            page.wait_for_timeout(400)
+            body = c1["requestBody"] or {}
+            check("V-S1.2", "控制台提交分时段命令 → 202；请求体 payload = runMode 1 / 空闲 30 / 一个时段；toast + 行徽标「排队中」；请求头带 X-Operator",
+                  {"status": c1["status"], "commandId": cid1, "requestBody": body, "xOperator": c1["xOperator"],
+                   "toast": page.inner_text("#toasts .toast"), "badge": row_badge(page, DEV["id"])},
+                  c1["status"] == 202 and isinstance(cid1, int) and body.get("command") == "setReportConfig"
+                  and body.get("payload") == want_payload
+                  and page.inner_text("#toasts .toast") == "已下发：命令 #%d · 排队中" % cid1
+                  and row_badge(page, DEV["id"]) == ["排队中"] and c1["xOperator"] == OPERATOR_ENC,
+                  evidence=shot(page, "V-S1.2-submitted"))
+            if c1["status"] != 202 or not isinstance(cid1, int):
+                raise RuntimeError("create did not answer 202 — nothing to track")
+            open_drawer(page, DEV["eui"])
+            page.wait_for_function(
+                "cid => { const l = document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"] [data-cs-label]');"
+                " return l && !l.textContent.includes('设置上报间隔'); }", arg=cid1, timeout=30000)
+            label = page.inner_text('#csRecCard tr[data-cs-rec="%d"] [data-cs-label]' % cid1)
+            check("V-S1.3", "抽屉「下发记录」卡片：标签「分时段上报 · 空闲 30 分钟」+ 操作者名",
+                  {"label": label, "operator": page.inner_text('#csRecCard tr[data-cs-rec="%d"] td:nth-child(4)' % cid1),
+                   "badge": card_badge(page, cid1)},
+                  label == "分时段上报 · 空闲 30 分钟"   # csFmtMinutes() puts a space around the number
+                  and page.inner_text('#csRecCard tr[data-cs-rec="%d"] td:nth-child(4)' % cid1) == OPERATOR,
+                  evidence=shot(page, "V-S1.3-drawer-card"))
+            sent = wait_command(cid1, {"SENT"}, 40 * 60, poll=5)
+            log("command %d: %s (sentAt=%s)" % (cid1, sent.get("status"), sent.get("sentAt")))
+            acked1 = wait_command(cid1, {"ACKED"}, 15 * 60, poll=5)
+            log("command %d: %s (ackedAt=%s)" % (cid1, acked1.get("status"), acked1.get("ackedAt")))
+            check("V-S1.4", "窗口后命令 ACKED",
+                  {"status": acked1.get("status"), "sentAt": acked1.get("sentAt"), "ackedAt": acked1.get("ackedAt"),
+                   "failureReason": acked1.get("failureReason")},
+                  acked1.get("status") == "ACKED",
+                  evidence=evidence("V-S1.4-command", acked1),
+                  note="UNACKED = 窗口内未识别到 ACK 帧（结果未知，不是失败）" if acked1.get("status") == "UNACKED" else "")
+            if acked1.get("status") != "ACKED":
+                raise RuntimeError("dual-slot command did not reach ACKED — restore decided by read-back in finally")
+            interval1 = device_interval(DEV["id"])[0]
+            check("V-S1.5", "ACKED 后期望间隔 = 空闲间隔 × 60 = 1800s（runMode=1 沿用 idle 值）", interval1, interval1 == 1800)
+            rb1 = newest_readback_after(acked1["ackedAt"], lambda rb: rb["runMode"] == 1)
+            got1 = rb1[1] if rb1 else None
+            check("V-S1.6", "TB 回读帧：ACK 后上报帧尾 0x39 快照 = runMode=1 / idle=30 / 时段 %s–%s 每 10 分钟（设备已写入）"
+                  % (slot["start"], slot["end"]),
+                  {"ts": rb1[0] if rb1 else None, "readback": got1},
+                  bool(got1) and got1["runMode"] == 1 and got1["idleMinutes"] == 30
+                  and got1["slot1"]["interval"] == 10 and got1["slot1"]["start"] == slot["start"]
+                  and got1["slot1"]["end"] == slot["end"],
+                  evidence=evidence("V-S1.6-tb-readbacks", {"acked1": acked1.get("ackedAt"), "newest": rb1}),
+                  note="编码器把单时段复制进时段 2 填满帧，回读里两个时段相同属正常；回读 = 已写入，是否按点执行看 V-S1.7")
+
+            # ---- in-slot uplink: the slot opens at `start`; the first in-slot report is due one interval later
+            deadline = time.time() + max(0.0, (start + timedelta(minutes=14) - datetime.now(cst)).total_seconds())
+            while time.time() < deadline:
+                frames = tb_frames(DEV["tb"], int(start.timestamp() * 1000), int(time.time() * 1000) + 5000)
+                if frames:
+                    in_slot = [f["ts"] for f in frames]
+                    break
+                time.sleep(15)
+            check("V-S1.7", "时段开始后 14 分钟内出现上报帧（时段内节奏 10 分钟；固件调度已由 M0 判过，这里旁证本次写入被采用）",
+                  {"slotStart": start.isoformat(timespec="seconds"), "inSlotFrameTs": in_slot},
+                  True if in_slot else None,
+                  evidence=evidence("V-S1.7-in-slot-frames", {"slotStart": start.isoformat(timespec="seconds"), "frames": in_slot}),
+                  note="BLOCKED = 时段内没等到帧：设备时钟未与北京时对齐时边界会偏移，不代表命令失败；恢复命令不依赖此项")
+
+            # ---- V-S2: back to runMode=0 / idle=30 through the console (drawer header button).
+            page.click("#drawerActions button[data-cs-send]")
+            page.wait_for_selector("#modalMask.composer #csIdle", timeout=30000)
+            budget()
+            c2 = console_create(page, DEV["id"], 30)
+            cid2 = (c2["body"] or {}).get("commandId")
+            body2 = c2["requestBody"] or {}
+            check("V-S2.0", "控制台（抽屉头部按钮）提交恢复 runMode=0 / idle=30 → 202",
+                  {"status": c2["status"], "commandId": cid2, "requestBody": body2, "xOperator": c2["xOperator"]},
+                  c2["status"] == 202 and isinstance(cid2, int)
+                  and body2.get("payload") == {"runMode": 0, "idleReportIntervalMinutes": 30})
+            if c2["status"] != 202 or not isinstance(cid2, int):
+                raise RuntimeError("restore create did not answer 202")
+            page.wait_for_function(
+                "cid => document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"]') !== null", arg=cid2, timeout=30000)
+            check("V-S2.1", "卡片：恢复命令排队中，分时段那条已显示「已确认」",
+                  {"restore": card_badge(page, cid2), "previous": card_badge(page, cid1)},
+                  card_badge(page, cid2) == "排队中" and card_badge(page, cid1) == "已确认",
+                  evidence=shot(page, "V-S2.1-drawer-restoring"))
+            acked2 = wait_command(cid2, {"ACKED"}, 45 * 60, poll=5)
+            log("command %d: %s (ackedAt=%s)" % (cid2, acked2.get("status"), acked2.get("ackedAt")))
+            check("V-S2.2", "恢复命令 ACKED；期望间隔 = 1800",
+                  {"commandId": cid2, "status": acked2.get("status"), "ackedAt": acked2.get("ackedAt"),
+                   "expectedInterval": device_interval(DEV["id"])[0]},
+                  acked2.get("status") == "ACKED" and device_interval(DEV["id"])[0] == 1800,
+                  evidence=evidence("V-S2.2-command", acked2))
+            if acked2.get("status") != "ACKED":
+                raise RuntimeError("restore did not reach ACKED — retried by restore in finally")
+            page.wait_for_function(
+                "cid => { const b = document.querySelector('#csRecCard tr[data-cs-rec=\"' + cid + '\"] .badge');"
+                " return b && b.textContent.trim() === '已确认'; }", arg=cid2, timeout=40000)
+            page.wait_for_timeout(1200)
+            check("V-S2.3", "控制台自行跟到「已确认」：下发记录卡片 + 台账行徽标",
+                  {"card": card_badge(page, cid2), "rowBadge": row_badge(page, DEV["id"])},
+                  card_badge(page, cid2) == "已确认" and row_badge(page, DEV["id"]) == ["已确认"],
+                  evidence=shot(page, "V-S2.3-drawer-restored"))
+            page.click("#drawerClose")
+            page.wait_for_selector("#drawer:not(.open)", timeout=5000)
+            check("V-S2.5", "浏览器全程 0 报错、0 未捕获异常", errors, len(errors) == 0,
+                  evidence=evidence("V-S2.5-console-errors", errors) if errors else None)
+            browser.close()
+    finally:
+        # whatever happened above, the device must not stay on the schedule: read-back first, then the safety net
+        try:
+            if acked2.get("ackedAt"):
+                rb2 = newest_readback_after(acked2["ackedAt"], lambda rb: rb["runMode"] == 0)
+                got2 = rb2[1] if rb2 else None
+                check("V-S2.4", "TB 回读帧：恢复 ACK 后最新 0x39 快照 = runMode=0 / idle=30（设备确实回到出厂节奏）",
+                      {"ts": rb2[0] if rb2 else None, "readback": got2},
+                      bool(got2) and got2["runMode"] == 0 and got2["idleMinutes"] == 30,
+                      evidence=evidence("V-S2.4-tb-readbacks", {"acked2": acked2.get("ackedAt"), "newest": rb2}))
+            else:
+                check("V-S2.4", "TB 回读帧：恢复 ACK 后最新 0x39 快照 = runMode=0 / idle=30",
+                      "恢复命令未 ACKED，无回读窗口（收尾安全网见 V-A2.7）", None)
+        except Exception as e:
+            check("V-S2.4", "TB 回读帧取证", "error: %s" % e, None)
+        cmd_restore(_args)
+    spent = FRAME_BUDGET.get(str(DEV["id"]), 0)
+    check("V-S2.6", "设备 %d 本轮下行帧数 ≤ 12" % DEV["id"], spent, spent <= BUDGET_CAP,
+          note="提示词的上限按每台全程计：设备 56 在 12-01 已用 2 帧，本轮再用 %d 帧" % spent)
+
+
 # ------------------------------------------------------------------ migration
 
 DEV_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "hkt@172.17.10.206"]
@@ -1255,7 +1466,7 @@ def cmd_predeploy(_args):
 def main():
     global BASE, OUT
     ap = argparse.ArgumentParser()
-    ap.add_argument("layer", choices=["smoke", "rest", "realtime", "restore", "freshdb", "deployed", "predeploy"])
+    ap.add_argument("layer", choices=["smoke", "rest", "realtime", "dualslot", "restore", "freshdb", "deployed", "predeploy"])
     ap.add_argument("--base", default=DEFAULT_BASE, help="DeviceHub base URL (dev tunnel or a local preview proxy)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--device", type=int, choices=(57, 56), default=57,
