@@ -496,19 +496,33 @@ def cmd_smoke(_args):
         def idle_case(value):
             page.fill("#csIdle", str(value))
             return err_text(page), preview_text(page)
-        msg = "上报间隔须为 10–1440 的整数分钟"
-        e5, _ = idle_case(5)
+        msg = "上报间隔须为 1–1440 的整数分钟"   # floor lowered 10 -> 1 on 2026-12-01
+        e0, _ = idle_case(0)
         e1441, _ = idle_case(1441)
         efrac, _ = idle_case("10.5")
         e30, p30 = idle_case(30)
         e15, p15 = idle_case(15)
-        check("V-A4.3a", "5 / 1441 / 10.5 报错（与后端 10–1440 整数规则一致）", {"5": e5, "1441": e1441, "10.5": efrac},
-              e5 == msg and e5 == e1441 == efrac)
+        e1, p1 = idle_case(1)
+        e5, p5 = idle_case(5)
+        check("V-A4.3a", "0 / 1441 / 10.5 报错（与后端 1–1440 整数规则一致）", {"0": e0, "1441": e1441, "10.5": efrac},
+              e0 == msg and e0 == e1441 == efrac)
         check("V-A4.3b", "30 分钟：预览「每天 48 帧」、无报错", {"preview": p30, "err": e30},
               p30 == "固定间隔：每天 48 帧" and e30 == "")
         check("V-A4.3c", "15 分钟：预览 96 帧 + 电池警示", {"preview": p15, "err": e15},
               "每天 96 帧" in p15 and "比出厂默认（30 分钟）更密，将缩短电池寿命" in p15 and e15 == "")
         shot(page, "V-A4.3-battery-warning")
+        check("V-A4.3g", "下限 1 分钟被接受：1 分钟预览「每天 1440 帧」+ 电池警示；5 分钟同样接受", {"1": p1, "5": p5, "err1": e1, "err5": e5},
+              p1 == "固定间隔：每天 1440 帧 · 比出厂默认（30 分钟）更密，将缩短电池寿命" and e1 == ""
+              and "每天 288 帧" in p5 and e5 == "")
+        def confirm_disabled_for_idle(value):
+            return page.evaluate(
+                "v => { const i = document.querySelector('#csIdle'); i.value = v;"
+                " i.dispatchEvent(new Event('input', {bubbles: true}));"
+                " return document.querySelector('#modalConfirm').disabled; }", value)
+        dis_invalid, dis_valid = confirm_disabled_for_idle("0"), confirm_disabled_for_idle("30")
+        check("V-A4.3h", "校验不通过时「确认下发」禁用，改回合法值后恢复可用",
+              {"idle=0 (invalid)": dis_invalid, "idle=30 (valid)": dis_valid},
+              dis_invalid is True and dis_valid is False)
         page.click("#csChips button[data-cs-chip='20']")
         check("V-A4.3d", "快捷值 20 一键填入", page.input_value("#csIdle"), page.input_value("#csIdle") == "20")
         page.fill("#csIdle", "30")
@@ -548,7 +562,7 @@ def cmd_smoke(_args):
         slot(1, "cs-start").fill("")
         e_partial = err_text(page)
         slot(1, "cs-int").fill(""); slot(1, "cs-end").fill("")
-        page.fill("#csFree", "5")
+        page.fill("#csFree", "0")
         e_free = err_text(page)
         page.fill("#csFree", "30")
         check("V-A4.4b", "高级模式校验：start==end / 重叠 / 跨午夜重叠 / 跨午夜相邻通过 / 时段 2 半填 / 空闲间隔越界",
@@ -557,7 +571,7 @@ def cmd_smoke(_args):
               e_same == "时段 1 的开始与结束不能相同" and e_overlap == "两个时段不能重叠"
               and e_wrap_overlap == "两个时段不能重叠" and e_wrap_ok == ""
               and "22:00–06:00 每 10 分钟上报" in p_wrap and e_partial == "请填写时段 2 的开始与结束时间"
-              and e_free == "空闲时段间隔须为 10–1440 的整数分钟")
+              and e_free == "空闲时段间隔须为 1–1440 的整数分钟")
         slot(1, "cs-int").fill("60"); slot(1, "cs-start").fill("06:00"); slot(1, "cs-end").fill("22:00")
         adv_payload = json.loads(payload_text(page))
         check("V-A4.4c", "高级模式 payload（runMode=1 + 两时段 + 空闲间隔；字段序同后端规范化回显）", adv_payload,
@@ -803,7 +817,7 @@ def cmd_rest(_args):
         return hub("POST", path_fake, {"command": command, "payload": payload}, operator=operator)
 
     # rejections that happen BEFORE any side effect (no row, no queue call)
-    s, j = failing_create(OPERATOR_ENC, payload={"runMode": 0, "idleReportIntervalMinutes": 5}, command="setReportConfig")
+    s, j = failing_create(OPERATOR_ENC, payload={"runMode": 0, "idleReportIntervalMinutes": 0}, command="setReportConfig")
     seen["PAYLOAD_INVALID"] = (s, j.get("code"))
     s, j = failing_create(OPERATOR_ENC, payload=None, command="reboot")
     seen["COMMAND_NOT_SUPPORTED"] = (s, j.get("code"))
