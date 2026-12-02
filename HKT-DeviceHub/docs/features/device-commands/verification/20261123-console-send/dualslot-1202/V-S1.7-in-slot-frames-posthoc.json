@@ -1,0 +1,92 @@
+{
+  "note": "POST-HOC read of ThingsBoard telemetry (read-only), taken after the driver stopped on a script defect (TypeError: tb_frames() called without end_ms) right after V-S1.6. Not a driver-recorded check. Slot = 18:25-19:25 every 10 minutes, idle 30; #289 ACKED 18:24:20; #290 (restore, sent by the safety net via REST) ACKED 18:44:40.",
+  "readAt": "2026-12-02T18:46:21+08:00",
+  "window": {
+    "from": "18:10:00",
+    "to": "18:46:26"
+  },
+  "frames": [
+    {
+      "ts": 1796207053572,
+      "timeCST": "18:24:13",
+      "readback": {
+        "runMode": 0,
+        "slot1": {
+          "interval": 0,
+          "start": "00:00",
+          "end": "00:00"
+        },
+        "slot2": {
+          "interval": 0,
+          "start": "00:00",
+          "end": "00:00"
+        },
+        "idleMinutes": 30
+      }
+    },
+    {
+      "ts": 1796207060052,
+      "timeCST": "18:24:20",
+      "readback": null
+    },
+    {
+      "ts": 1796207085580,
+      "timeCST": "18:24:45",
+      "readback": {
+        "runMode": 1,
+        "slot1": {
+          "interval": 10,
+          "start": "18:25",
+          "end": "19:25"
+        },
+        "slot2": {
+          "interval": 10,
+          "start": "18:25",
+          "end": "19:25"
+        },
+        "idleMinutes": 30
+      }
+    },
+    {
+      "ts": 1796208273802,
+      "timeCST": "18:44:33",
+      "readback": {
+        "runMode": 1,
+        "slot1": {
+          "interval": 10,
+          "start": "18:25",
+          "end": "19:25"
+        },
+        "slot2": {
+          "interval": 10,
+          "start": "18:25",
+          "end": "19:25"
+        },
+        "idleMinutes": 30
+      }
+    },
+    {
+      "ts": 1796208280324,
+      "timeCST": "18:44:40",
+      "readback": null
+    },
+    {
+      "ts": 1796208313471,
+      "timeCST": "18:45:13",
+      "readback": {
+        "runMode": 0,
+        "slot1": {
+          "interval": 0,
+          "start": "00:00",
+          "end": "00:00"
+        },
+        "slot2": {
+          "interval": 0,
+          "start": "00:00",
+          "end": "00:00"
+        },
+        "idleMinutes": 30
+      }
+    }
+  ]
+}

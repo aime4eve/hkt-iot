@@ -1,0 +1,41 @@
+{
+ "restoreCommand": {
+  "commandId": 290,
+  "deviceId": 56,
+  "command": "setReportConfig",
+  "status": "ACKED",
+  "payload": {
+   "slots": [],
+   "runMode": 0,
+   "idleReportIntervalMinutes": 30
+  },
+  "tbRpcId": "74e5bb8f-7aa2-4129-a97c-db2e84bc49cc",
+  "correlationId": "1",
+  "operator": "zcode%E9%AA%8C%E6%94%B6%E7%94%B2",
+  "failureReason": null,
+  "supersededBy": null,
+  "expectedIntervalAtCreation": 1800,
+  "createdAt": "2026-12-02T10:24:57.115907Z",
+  "updatedAt": "2026-12-02T10:44:42.451713Z",
+  "sentAt": "2026-12-02T10:25:24.928749Z",
+  "ackedAt": "2026-12-02T10:44:40.324Z"
+ },
+ "expectedInterval": 1800,
+ "newestReadback": [
+  1796208313471,
+  {
+   "runMode": 0,
+   "slot1": {
+    "interval": 0,
+    "start": "00:00",
+    "end": "00:00"
+   },
+   "slot2": {
+    "interval": 0,
+    "start": "00:00",
+    "end": "00:00"
+   },
+   "idleMinutes": 30
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "commandId": 289,
+ "deviceId": 56,
+ "command": "setReportConfig",
+ "status": "ACKED",
+ "payload": {
+  "slots": [
+   {
+    "end": "19:25",
+    "start": "18:25",
+    "intervalMinutes": 10
+   }
+  ],
+  "runMode": 1,
+  "idleReportIntervalMinutes": 30
+ },
+ "tbRpcId": "63ad4c8a-1c7f-4c29-9635-1ee3d4f3da33",
+ "correlationId": "0",
+ "operator": "zcode%E9%AA%8C%E6%94%B6%E7%94%B2",
+ "failureReason": null,
+ "supersededBy": null,
+ "expectedIntervalAtCreation": 1800,
+ "createdAt": "2026-12-02T10:13:51.062977Z",
+ "updatedAt": "2026-12-02T10:24:22.171834Z",
+ "sentAt": "2026-12-02T10:14:20.453599Z",
+ "ackedAt": "2026-12-02T10:24:20.052Z"
+}
