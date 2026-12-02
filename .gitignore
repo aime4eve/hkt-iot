@@ -16,6 +16,3 @@ HKT-DeviceHub/output/
 node_modules/
 .DS_Store
 ._*
-
-# agent worktrees
-.worktrees/

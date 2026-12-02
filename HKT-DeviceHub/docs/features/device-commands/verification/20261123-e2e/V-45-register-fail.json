@@ -1,5 +1,0 @@
-{
- "error": "Bad Request",
- "message": "devEui: devEui must be 16 hex chars",
- "status": 400
-}

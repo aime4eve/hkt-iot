@@ -45,8 +45,3 @@ release_log.txt
 # M7 Mac 蓝牙桥构建产物
 tools/macble-bridge/.build/
 tools/macble-bridge/MacBLEBridge.app/Contents/MacOS/
-
-# doc-pack print products (不入 git，参照畜牧仓口径)
-docs/exports/print-pack/
-docs/exports/.selfcheck.json
-docs/exports/doc-pack.json
