@@ -1148,7 +1148,7 @@ def cmd_freshdb(_args):
     empty schema (same recipe as the MR-4 L1 fresh-db gate), then dropped. The
     schema has no rows, so the throw-away instance emits nothing and touches no
     device."""
-    schema = "e2e_fresh_v10"
+    schema = "e2e_fresh_v11"
     _, image, _ = ssh206("docker inspect devicehub-app --format '{{.Config.Image}}'")
     image = image.strip()
     check("V-F0", "dev 镜像已识别（一次性容器用它跑迁移）", image, bool(image))
@@ -1179,8 +1179,8 @@ def cmd_freshdb(_args):
             break
         time.sleep(5)
     rows = sql206("SELECT version FROM %s.flyway_schema_history WHERE success ORDER BY installed_rank" % schema).split()
-    check("V-F1", "全新 schema：Flyway V1→V10 共 10 个版本全部 success", {"applied": applied, "versions": rows},
-          applied == 10 and rows == [str(i) for i in range(1, 11)],
+    check("V-F1", "全新 schema：Flyway V1→V11 共 11 个版本全部 success", {"applied": applied, "versions": rows},
+          applied == 11 and rows == [str(i) for i in range(1, 12)],
           evidence=evidence("V-F1-flyway-log", {"logTail": excerpt, "versions": rows, "started": started,
                                                  "stderr": err[-300:] if not started else ""}))
     col = sql206("SELECT column_name || '|' || data_type || '|' || coalesce(character_maximum_length::text, '') "
@@ -1190,6 +1190,13 @@ def cmd_freshdb(_args):
                      "WHERE attrelid = '%s.device_commands'::regclass AND attname = 'operator'" % (schema, schema))
     check("V-F2", "V10：operator VARCHAR(64) NULL + 列注释（与提示词 A.1 逐字一致）", {"column": col, "comment": comment},
           col == "operator|character varying|64|YES" and comment == V10_COMMENT)
+    v11 = sql206("SELECT description || '|' || success FROM %s.flyway_schema_history WHERE version = '11'" % schema)
+    seeded = sql206("SELECT dev_eui || '|' || device_type || '|' || coalesce(capabilities::text, '<NULL>') "
+                    "FROM %s.registered_devices" % schema)
+    check("V-F4", "V11：全新库上应用成功；V9 种子设备（能力段已齐全）不被改写", {"v11": v11, "seedRow": seeded},
+          v11 == "backfill default capabilities|true"
+          and seeded.startswith("TESTTRACKER00000001|TRACKER|")
+          and '"commands": ["setTimeSync", "setReportConfig"]' in seeded, evidence=evidence("V-F4-v11", {"v11": v11, "seedRow": seeded}))
     ssh206("docker rm -f devicehub-e2e-fresh")
     sql206("DROP SCHEMA %s CASCADE;" % schema)
     after = sql206("SELECT count(*) FROM public.flyway_schema_history")

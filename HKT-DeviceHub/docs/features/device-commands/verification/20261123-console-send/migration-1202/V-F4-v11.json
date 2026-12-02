@@ -1,0 +1,4 @@
+{
+ "v11": "backfill default capabilities|true",
+ "seedRow": "TESTTRACKER00000001|TRACKER|{\"fPort\": 10, \"commands\": [\"setTimeSync\", \"setReportConfig\"], \"downlink\": true, \"deviceClass\": \"A\"}"
+}
