@@ -77,6 +77,29 @@ class LoRaWANConfigTests {
     }
 
     @Test
+    fun testMagSensitivityFrameGolden() {
+        // 写入帧例：68 6B 74 00 01 62 01F4 01F4 01F4 89（每轴阈值 u16 BE counts，13B，500=出厂默认）
+        assertEquals(
+            bytesToHex(request("LW-MAGSENS-001")),
+            bytesToHex(LoRaWANFrame.magSensitivityWriteFrame(seq = 1, thX = 500, thY = 500, thZ = 500)),
+        )
+        // 查询帧：data=0x01（8B）
+        assertEquals(
+            bytesToHex(request("LW-MAGSENS-002")),
+            bytesToHex(LoRaWANFrame.magSensitivityQueryFrame(seq = 1)),
+        )
+        // 越界防御（coerceIn 1..65535）
+        assertEquals(
+            bytesToHex(LoRaWANFrame.magSensitivityWriteFrame(1, 1, 1, 1)),
+            bytesToHex(LoRaWANFrame.magSensitivityWriteFrame(1, 0, -5, 1)),
+        )
+        assertEquals(
+            bytesToHex(LoRaWANFrame.magSensitivityWriteFrame(1, 65535, 65535, 65535)),
+            bytesToHex(LoRaWANFrame.magSensitivityWriteFrame(1, 70000, 999999, 65535)),
+        )
+    }
+
+    @Test
     fun testConfigFrameGoldenAndRoundtrip() {
         val frame = LoRaWANFrame.configFrame(1, goldenConfig())
         assertEquals(bytesToHex(request("LW-CONFIG-001")), bytesToHex(frame))
@@ -133,7 +156,7 @@ class LoRaWANConfigTests {
         assertEquals(12, LoRaWANRegions.all.size)
         val eu = LoRaWANRegions.lookup(86)!!
         assertEquals("EU868", eu.name)
-        assertEquals(6, eu.drMax)
+        assertEquals(7, eu.drMax)
         assertEquals(5, eu.drDefault)
         assertEquals(0, eu.rx2DrDefault)
         assertEquals(869_525_000L, eu.rx2FreqDefaultHz)
@@ -147,8 +170,15 @@ class LoRaWANConfigTests {
         assertEquals(72, LoRaWANRegions.lookup(7)!!.chValidBits)
         assertEquals(64, LoRaWANRegions.lookup(90)!!.chValidBits)
         assertEquals(64, LoRaWANRegions.lookup(91)!!.chValidBits)
+        // DR 默认（2026-11-21 模组实测表）：US915 默认 3、AU915 默认 5（原 4）
+        assertEquals(3, LoRaWANRegions.lookup(90)!!.drDefault)
+        assertEquals(5, LoRaWANRegions.lookup(91)!!.drDefault)
         assertEquals(10, LoRaWANRegions.lookup(85)!!.powerMax)
         assertEquals(14, LoRaWANRegions.lookup(90)!!.powerMax)
+        // US915/AU915 默认子带1（ch8-15）：u16=0xFF00，显示 00FF（2026-11-21 用户裁决）
+        assertEquals(0xFF00, LoRaWANRegions.lookup(90)!!.chmaskDefault)
+        assertEquals(0xFF00, LoRaWANRegions.lookup(91)!!.chmaskDefault)
+        assertEquals("00FF", ChmaskCodec.toDisplay(ChmaskCodec.fromU16(LoRaWANRegions.lookup(90)!!.chmaskDefault)))
         assertNull(LoRaWANRegions.lookup(88))
         assertNull(LoRaWANRegions.lookup(0))
     }
@@ -177,7 +207,7 @@ class LoRaWANConfigTests {
 
         assertNull(LoRaWANValidation.errorKey(cfg()))                                  // 基线合法
         assertEquals("band", LoRaWANValidation.errorKey(cfg(band = 88)))               // 区域不存在
-        // RX2 为下行速率，与上行 drMax 无关（2026-11-14 用户裁决）：EU868 drMax=6 下 rx2Dr=8 合法
+        // RX2 为下行速率，与上行 drMax 无关（2026-11-14 用户裁决）：EU868 drMax=7 下 rx2Dr=8 合法
         assertNull(LoRaWANValidation.errorKey(cfg(rx2Dr = 8)))
         assertNull(LoRaWANValidation.errorKey(cfg(rx2Dr = 13)))
         assertEquals("rx2Dr", LoRaWANValidation.errorKey(cfg(rx2Dr = 14)))             // > 全域下行上限 13
@@ -188,7 +218,7 @@ class LoRaWANConfigTests {
         assertEquals("confirmCnt", LoRaWANValidation.errorKey(cfg(confirmCnt = 0)))
         assertEquals("confirmCnt", LoRaWANValidation.errorKey(cfg(confirmCnt = 10)))
         assertEquals("power", LoRaWANValidation.errorKey(cfg(power = 8)))              // > EU868 powerMax
-        assertEquals("dr", LoRaWANValidation.errorKey(cfg(dr = 7)))
+        assertEquals("dr", LoRaWANValidation.errorKey(cfg(dr = 8)))   // EU868 drMax=7（2026-11-21 实测表），dr=8 越界
         assertEquals("activation", LoRaWANValidation.errorKey(cfg(activation = 2)))
         assertEquals("deviceClass", LoRaWANValidation.errorKey(cfg(deviceClass = 1)))  // 只允许 0/2
         assertEquals("port", LoRaWANValidation.errorKey(cfg(port = 0)))
@@ -251,7 +281,7 @@ class LoRaWANConfigTests {
             assertTrue(list.size >= r.powerMax + 1, "band ${r.band}: ${list.size} < ${r.powerMax + 1}")
             assertEquals(r.powerMax + 1, list.size)   // 精确等长（无多余档位）
         }
-        // 代表值（固件注释同源；US915/AU915 为 RP002 标准表推定，真机核对项）
+        // 代表值（2026-11-21 模组实测表，用户提供）
         assertEquals(17, LoRaWANPowerTable.dbmOf(6, 0))
         assertEquals(3, LoRaWANPowerTable.dbmOf(6, 7))
         assertEquals(16, LoRaWANPowerTable.dbmOf(86, 0))
@@ -259,10 +289,16 @@ class LoRaWANConfigTests {
         assertEquals(22, LoRaWANPowerTable.dbmOf(85, 4))    // IN865 前 5 档同为 22
         assertEquals(20, LoRaWANPowerTable.dbmOf(85, 5))
         assertEquals(10, LoRaWANPowerTable.dbmOf(85, 10))
-        assertEquals(30, LoRaWANPowerTable.dbmOf(90, 0))    // 推定表 30..2
+        assertEquals(22, LoRaWANPowerTable.dbmOf(90, 0))    // US915 实测 22×5,20..2
+        assertEquals(22, LoRaWANPowerTable.dbmOf(90, 4))
+        assertEquals(20, LoRaWANPowerTable.dbmOf(90, 5))
         assertEquals(2, LoRaWANPowerTable.dbmOf(90, 14))
+        assertEquals(22, LoRaWANPowerTable.dbmOf(91, 0))    // AU915 同 US915
+        assertEquals(20, LoRaWANPowerTable.dbmOf(91, 5))
         assertEquals(14, LoRaWANPowerTable.dbmOf(92, 0))
         assertEquals(0, LoRaWANPowerTable.dbmOf(92, 7))
+        assertEquals(16, LoRaWANPowerTable.dbmOf(93, 0))    // AS923 默认表 16..2
+        assertEquals(2, LoRaWANPowerTable.dbmOf(93, 7))
         // 越界防御
         assertNull(LoRaWANPowerTable.dbmOf(86, 8))
         assertNull(LoRaWANPowerTable.dbmOf(85, 11))

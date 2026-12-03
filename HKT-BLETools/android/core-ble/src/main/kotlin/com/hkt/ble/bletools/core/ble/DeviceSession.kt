@@ -279,6 +279,15 @@ class DeviceSession(
             if (rawFrameHandler?.invoke(data) == true) return
             return
         }
+        // 0x62 磁力计阈值查询应答（13B hkt 帧：三轴 u16 BE counts，特殊类型 0x00）：同分流纪律，
+        // 落入 TLV 解析会被当未知 cmd 污染 unknownTail
+        if (data.size == 13 && data[0] == HKTResponseParser.prefix[0] &&
+            data[1] == HKTResponseParser.prefix[1] && data[2] == HKTResponseParser.prefix[2] &&
+            data[3] == 0.toByte() && data[5] == 0x62.toByte()
+        ) {
+            if (rawFrameHandler?.invoke(data) == true) return
+            return
+        }
         // 校准完成上报是纯 ASCII 文本（非 hkt 帧），parse 会当坏前缀丢弃，须先查
         if (calibrationDeferred != null) {
             val text = data.decodeToString(0, minOf(data.size, 64))

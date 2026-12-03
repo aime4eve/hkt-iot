@@ -81,24 +81,24 @@
 #define SEC_DELAY (1000 / SYSTEM_TIMER_BASE) // u16 不能超过65秒
 
 // 旧升级方式 2026.11.4之前
-// #if 0
-// #define HARDWARE_VER 0x0A
-// #define PROCT_NAME "EPS100" // 地埋式
-// #else
-// #define HARDWARE_VER 0x0B
-// #define PROCT_NAME "MPS100" // 表贴式
-// #endif
-
-// 2026.11.4 以后使用新硬件版本区分升级方式
 #if 0
-#define HARDWARE_VER 0x3C
+#define HARDWARE_VER 0x0A
 #define PROCT_NAME "EPS100" // 地埋式
 #else
-#define HARDWARE_VER 0x3D
+#define HARDWARE_VER 0x0B
 #define PROCT_NAME "MPS100" // 表贴式
 #endif
 
-#define SOFTWARE_VER 0x1E
+// 2026.11.4 以后使用新硬件版本区分升级方式
+// #if 0
+// #define HARDWARE_VER 0x3C
+// #define PROCT_NAME "EPS100" // 地埋式
+// #else
+// #define HARDWARE_VER 0x3D
+// #define PROCT_NAME "MPS100" // 表贴式
+// #endif
+
+#define SOFTWARE_VER 0x21
 
 /* LoRaWAN region is a runtime configuration since the 0xA0 BLE protocol:
  * band comes from the flash-backed cfg struct (see LoRaWAN_APPLY.h), this

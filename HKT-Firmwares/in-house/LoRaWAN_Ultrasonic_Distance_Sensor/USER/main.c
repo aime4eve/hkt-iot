@@ -4,6 +4,7 @@
 #include "LoRaWAN_ATCMD.h"
 #include "acc.h"
 #include "adc.h"
+#include "ble_upgrade.h"
 #include "communicate.h"
 #include "config.h"
 #include "control_center.h"
@@ -59,11 +60,16 @@ int main(void)
     /* Infinite loop */
     while (1) {
         systemLowPowerMode_Config();
-        LoRaWAN_JoinInit();
+        /* 升级会话期间暂停入网与LoRa数据发送（AT交互/等待空中发射会阻塞主循环，
+         * 拖慢蓝牙升级帧的收发）；传感器照常检测，状态标志积压待升级结束后上报 */
+        if (!upg_ble_active()) {
+            LoRaWAN_JoinInit();
+            DeviceStateProcess();
+        }
         Gps_Handler();
         Acc_Handler();
         fromUartDataHandle();
-        DeviceStateProcess();
+        upg_ble_poll();
         LL_IWDG_ReloadCounter(IWDG);
         // lwrbTest();
     }

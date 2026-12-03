@@ -38,7 +38,7 @@
 #define SYSTEM_TIMER_BASE 50
 #define SEC_DELAY         (1000 / SYSTEM_TIMER_BASE) // u16 不能超过65秒
 
-#define FUNC_OPERATIONAL_VERSION_ENABLE 1
+#define FUNC_OPERATIONAL_VERSION_ENABLE 0
 #define FUNC_CONFIG_NETWORK_ENABLE      0 // 配置通过系统菜单开启网络功能是否启用
 #define FUNC_DEFAULT_NETWORK_ON         1
 #define FUNC_LORA_VERSION_LIR           0
@@ -49,7 +49,7 @@
 #define EU_TOUCH_LED                    0
 #define FSV9522_CARD_ENABLE             1
 #define FUNC_TAMPER_ENABLE              1 // 防拆功能开关
-#define FUNC_DOORBELL_ENABLE            0
+#define FUNC_DOORBELL_ENABLE            1
 
 #if FUNC_OPERATIONAL_VERSION_ENABLE
 
@@ -64,7 +64,7 @@
 #define LoRaWAN_DEFAULT_PORT    10
 #define LoRaWAN_DEFAULT_CLASS   0 // 0 – ClassA  2 – ClassC
 #define PROCT_NAME              "SDL200"
-#define FUNC_FINGERPRINT_ENABLE 0
+#define FUNC_FINGERPRINT_ENABLE 1
 #endif
 #define SOFTWARE_VER 0x19
 
@@ -75,9 +75,9 @@
 #define FUNC_LoRaWAN_CN470_8 0 // 通道8-15
 #define FUNC_LoRaWAN_CN470A  0 // 通道25-32
 #define FUNC_LoRaWAN_IN865   0
-#define FUNC_LoRaWAN_EU868   0
+#define FUNC_LoRaWAN_EU868   1
 #define FUNC_LoRaWAN_US915   0
-#define FUNC_LoRaWAN_AU915   1
+#define FUNC_LoRaWAN_AU915   0
 #define FUNC_LoRaWAN_AU915_0   0
 
 #define FUNC_LoRaWAN_KR920          0
@@ -85,7 +85,7 @@
 #define FUNC_LoRaWAN_AS923_AS2      0
 #define FUNC_LoRaWAN_AS923_3        0
 #define FUNC_LoRaWAN_EU868_TO_US915 0
-#define FUNC_LoRaWAN_EU868_TO_AU915 1
+#define FUNC_LoRaWAN_EU868_TO_AU915 0
 #define FUNC_LoRaWAN_EU868_TO_KR920 0
 
 #define HIGH_LEVEL_DEBUG_ENABLE 1

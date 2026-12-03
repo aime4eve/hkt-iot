@@ -49,9 +49,9 @@ object DeviceRegistry {
             capabilities.add(DeviceCapability.SVC_TASKS)
             capabilities.add(DeviceCapability.VALVE_CONTROL) // registered, never surfaced (Q1)
         }
-        // 0xA0/0xA1 仅 LoRaWAN_ParkingSensor 固件实现（config.h PROCT_NAME = EPS100 地埋式 /
-        // MPS100 表贴式，两种形态同一工程）；DC200 产品线已下线
-        if (advertisedName == "MPS100" || advertisedName == "EPS100") {
+        // 0xA0/0xA1：LoRaWAN_ParkingSensor（广播名 EPS100/MPS100）与 UDS100（2026-11-25 移植，
+        // 固件 HARDWARE_VER ≥ 0x41=65）实现；DC200 产品线已下线
+        if (advertisedName == "MPS100" || advertisedName == "EPS100" || family == DeviceFamily.UDS100) {
             capabilities.add(DeviceCapability.LORAWAN_CONFIG)
         }
         return DeviceProfile(family, advertisedName, capabilities)

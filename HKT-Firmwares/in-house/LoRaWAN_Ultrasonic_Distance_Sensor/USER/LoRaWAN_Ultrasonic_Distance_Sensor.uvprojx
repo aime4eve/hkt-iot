@@ -339,7 +339,7 @@
               <MiscControls>--C99</MiscControls>
               <Define>USE_HAL_DRIVER,STM32L431xx,USE_FULL_LL_DRIVER,USER_VECT_TAB_ADDRESS</Define>
               <Undefine></Undefine>
-              <IncludePath>..\Compents\Lib\STM32L4xx_HAL_Driver\Inc;..\Compents\Lib\CMSIS\Include;..\Compents\Lib\CMSIS\Device\ST\STM32L4xx\Include;..\Compents\LoRa\include;..\Compents\Modules;..\Compents\Modules\lwrb;..\Compents\System;.\Drive\include;..\USER;..\Compents\cJSON;..\Compents\Modules\FlashDB-1.1.2\inc;..\Compents\Modules\FlashDB-1.1.2\port\fal\inc;..\Compents\Modules\FlashDB-1.1.2\sfud\inc;..\Compents\Modules\FlashDB-1.1.2\src;..\Compents\Modules\lsm6ds3;..\Compents\Modules\lis3dh;..\Compents\Modules\Sensirion\Driver;..\Compents\Modules\Sensirion\include</IncludePath>
+              <IncludePath>..\Compents\Lib\STM32L4xx_HAL_Driver\Inc;..\Compents\Lib\CMSIS\Include;..\Compents\Lib\CMSIS\Device\ST\STM32L4xx\Include;..\Compents\LoRa\include;..\Compents\Modules;..\Compents\Modules\lwrb;..\Compents\System;.\Drive\include;..\USER;..\Compents\cJSON;..\Compents\Modules\FlashDB-1.1.2\inc;..\Compents\Modules\FlashDB-1.1.2\port\fal\inc;..\Compents\Modules\FlashDB-1.1.2\sfud\inc;..\Compents\Modules\FlashDB-1.1.2\src;..\Compents\Modules\lsm6ds3;..\Compents\Modules\lis3dh;..\Compents\Modules\Sensirion\Driver;..\Compents\Modules\Sensirion\include;..\Compents\Upgrade</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -467,6 +467,41 @@
               <FileName>gps.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Drive\gps.c</FilePath>
+            </File>
+            <File>
+              <FileName>ble_upgrade.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Drive\ble_upgrade.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Upgrade</GroupName>
+          <Files>
+            <File>
+              <FileName>app_bspatch.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Compents\Upgrade\app_bspatch.c</FilePath>
+            </File>
+            <File>
+              <FileName>upgrade_crc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Compents\Upgrade\upgrade_crc.c</FilePath>
+            </File>
+            <File>
+              <FileName>upgrade_flash.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Compents\Upgrade\upgrade_flash.c</FilePath>
+            </File>
+            <File>
+              <FileName>upgrade_frame.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Compents\Upgrade\upgrade_frame.c</FilePath>
+            </File>
+            <File>
+              <FileName>minilzo.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Compents\Upgrade\minilzo\minilzo.c</FilePath>
             </File>
           </Files>
         </Group>

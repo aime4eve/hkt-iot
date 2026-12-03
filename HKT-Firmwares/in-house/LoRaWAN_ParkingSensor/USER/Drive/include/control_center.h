@@ -52,6 +52,7 @@ void Led_Blink_Process(void);
 void systemLowPowerMode_Process(void);
 void park_process(void);
 void system_debug(void);
+void ble_debug_log(void);
 
 #ifdef __cplusplus
 }

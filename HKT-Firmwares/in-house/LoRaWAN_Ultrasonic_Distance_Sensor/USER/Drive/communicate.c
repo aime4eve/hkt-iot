@@ -14,6 +14,7 @@
 #include "systick.h"
 #include "tim.h"
 #include "uart.h"
+#include "ble_upgrade.h"
 
 /***********            通讯协议数据结构             ***********/
 /*--------------------------------------------------------------
@@ -489,6 +490,7 @@ void Device_PeriodicReport(void)
         lwrb_write(&lwrbBuff_t, &sendNum, 1); // 写入数据长度
         lwrb_write(&lwrbBuff_t, sendBuffer, sendNum);
         lwrb_write_count++;
+        upg_ble_confirm(); // LoRa周期上报含版本TLV，出网成功即确认新固件（升级确认机制，自地磁移植）
     } else {
         DEBUG_TRACE(ERROR_TAG, "Lwrb Already Full");
         do {
@@ -923,6 +925,8 @@ void callback_BLESearch(void)
 
     BLE_SendData(uartBle.sendData, uartBle.sendLen); // 发送数据
     DebugHexInfo("BLESend", uartBle.sendData, uartBle.sendLen);
+
+    upg_ble_confirm(); // 蓝牙查询应答含版本TLV，即确认新固件（升级确认机制，自地磁移植）
 }
 
 void callback_BLEPower(void)
@@ -1055,6 +1059,183 @@ void callback_BLEJoinData(void)
     DebugHexInfo("BLESend", uartBle.sendData, uartBle.sendLen);
 }
 
+/* ---- 0xA0/0xA1 LoRaWAN配置协议（BLE，自地磁移植 2026-11-25） ----
+ * 帧形：hkt(3) 特殊类型(1)=0x00 包序号(1) 数据类型(1) 数据(n) 累加校验(1)
+ * 校验=自帧头逐字节求和 mod 256（与升级帧同族），上下行都带校验。
+ * 0xA0 查询：data=01（8字节帧）；0xA0 配置：data=33字节（40字节帧）
+ * 0xA1 SR0：data=01（8字节帧），应答为模组原始文本透传
+ * 33字节配置载荷（大端多字节）：
+ *   band(1) chmask位图(9) rx2_dr(1) rx2_freq(4) adr(1) confirm(1) confirm_cnt(1)
+ *   power(2) dr(2) activation(1) class(1) port(1) deveui(8只读) */
+#define BLE_FR_LORAWAN_CFG 0xA0
+#define BLE_FR_LORAWAN_SR 0xA1
+#define BLE_CFG_PAYLOAD_LEN 33
+
+/**
+ * @brief  组包0xA0配置载荷（33字节，查询应答复用）
+ * @param  payload：输出缓冲（33字节）
+ * @retval
+ */
+static void lorawan_cfg_to_payload(u8 *payload)
+{
+    payload[0] = lorawanCfg.band;
+    memcpy(payload + 1, lorawanCfg.chmask, 9);
+    payload[10] = lorawanCfg.rx2_dr;
+    payload[11] = (lorawanCfg.rx2_freq >> 24) & 0xFF;
+    payload[12] = (lorawanCfg.rx2_freq >> 16) & 0xFF;
+    payload[13] = (lorawanCfg.rx2_freq >> 8) & 0xFF;
+    payload[14] = lorawanCfg.rx2_freq & 0xFF;
+    payload[15] = lorawanCfg.adr;
+    payload[16] = lorawanCfg.confirm;
+    payload[17] = lorawanCfg.confirm_cnt;
+    payload[18] = (lorawanCfg.power >> 8) & 0xFF;
+    payload[19] = lorawanCfg.power & 0xFF;
+    payload[20] = (lorawanCfg.dr >> 8) & 0xFF;
+    payload[21] = lorawanCfg.dr & 0xFF;
+    payload[22] = lorawanCfg.activation;
+    payload[23] = lorawanCfg.class;
+    payload[24] = lorawanCfg.port;
+    memcpy(payload + 25, LoRaWAN.DevEUI, 8); /* DevEUI只读，回读上报 */
+}
+
+/**
+ * @brief  0xA0查询应答：hkt 00 seq A0 <33B配置> sum，共40字节（缓存值）
+ * @param
+ * @retval
+ */
+static void callback_BLELoRaWANCfg(void)
+{
+    u8 sum = 0;
+    u8 i;
+
+    memset(uartBle.sendData, 0, 40);
+    memcpy(uartBle.sendData, SYNC_HEAD, 3);
+    uartBle.sendData[3] = 0;
+    uartBle.sendData[4] = packSyncNumber++;
+    uartBle.sendData[5] = BLE_FR_LORAWAN_CFG;
+    lorawan_cfg_to_payload(uartBle.sendData + 6);
+
+    for (i = 0; i < 39; i++)
+        sum += uartBle.sendData[i];
+    uartBle.sendData[39] = sum;
+
+    uartBle.sendLen = 40;
+    BLE_SendData(uartBle.sendData, uartBle.sendLen);
+    DebugHexInfo("BLESend", uartBle.sendData, uartBle.sendLen);
+}
+
+/**
+ * @brief  应用0xA0配置：校验→写flash→ACK→复位重启（重启后LoRaWAN_Init按新配置下发并重新入网）
+ * @param  payload：33字节配置载荷
+ * @retval
+ */
+static void ble_apply_lorawan_cfg(u8 *payload)
+{
+    struct LoRaWANLinkCfg tmp;
+
+    memcpy(&tmp, &lorawanCfg, sizeof(tmp));
+    tmp.band = payload[0];
+    memcpy(tmp.chmask, payload + 1, 9);
+    tmp.rx2_dr = payload[10];
+    tmp.rx2_freq = ((u32)payload[11] << 24) | ((u32)payload[12] << 16) | ((u32)payload[13] << 8) | payload[14];
+    tmp.adr = payload[15];
+    tmp.confirm = payload[16];
+    tmp.confirm_cnt = payload[17];
+    tmp.power = ((u16)payload[18] << 8) | payload[19];
+    tmp.dr = ((u16)payload[20] << 8) | payload[21];
+    tmp.activation = payload[22];
+    tmp.class = payload[23];
+    tmp.port = payload[24];
+    /* payload[25..32] DevEUI只读，写配置时忽略 */
+
+    if (!LoRaWAN_CfgValidate(&tmp)) {
+        return; /* 校验失败：不应答，APP超时保持旧配置 */
+    }
+
+    tmp.magic = LORAWAN_CFG_MAGIC;
+    memcpy(&lorawanCfg, &tmp, sizeof(lorawanCfg));
+    if (FLASH_Write_LoRaWAN_Cfg() != SUCCESS) {
+        DEBUG_TRACE(ERROR_TAG, "LoRaWAN Cfg Flash Write FAIL");
+        return;
+    }
+
+    DEBUG_TRACE(LOG_TAG, "LoRaWAN Cfg Updated band[%d], Reboot...", lorawanCfg.band);
+    callback_BLEAck();
+    mDelay(500); /* 等ACK发完再复位 */
+    NVIC_SystemReset();
+}
+
+/**
+ * @brief  0xA1模组状态透传：AT+SR0?应答裸文本原样转发蓝牙（用完恢复模组原模式）
+ * @param
+ * @retval
+ */
+static void ble_forward_module_sr(void)
+{
+    int prev_mode = getLoRaWANMode();
+    int prev_status = getLoRaWANStatus();
+
+    setLoRaWANStatus(LoRaWAN_WAKE_STATUS); // 唤醒模块
+    setLoRaWANMode(LoRaWAN_CMD_MODE); // 配置进入命令模式
+
+    if (AT_LoRaWAN_getSR0()) {
+        if (uartLoRa.recvLen < sizeof(uartLoRa.recvData))
+            uartLoRa.recvData[uartLoRa.recvLen] = '\0'; /* 补字符串结束符 */
+        else
+            uartLoRa.recvData[sizeof(uartLoRa.recvData) - 1] = '\0';
+        BLE_SendCMD((const char *)uartLoRa.recvData);
+    } else {
+        BLE_SendCMD("AT+SR0? no response");
+    }
+
+    setLoRaWANMode(prev_mode); // 恢复模组原工作模式
+    setLoRaWANStatus(prev_status);
+}
+
+/**
+ * @brief  0xA0/0xA1帧入口（校验+分发）
+ * @param  data：完整帧（含帧头与校验）
+ * @param  len：帧长度
+ * @retval
+ */
+static void ble_handle_lorawan_frame(u8 *data, u16 len)
+{
+    u16 i;
+    u8 sum = 0;
+
+    for (i = 0; i < len - 1; i++)
+        sum += data[i];
+    if (sum != data[len - 1]) {
+        DEBUG_TRACE(ERROR_TAG, "BLE LoRaWAN Frame Checksum ERROR");
+        return;
+    }
+    DebugHexInfo("RevBLE", data, len);
+
+    if (data[5] == BLE_FR_LORAWAN_CFG) {
+        if (len == 8 && data[6] == 0x01) {
+            callback_BLELoRaWANCfg(); /* 查询：上报缓存配置 */
+        } else if (len == 6 + BLE_CFG_PAYLOAD_LEN + 1) {
+            if (upg_ble_active()) {
+                DEBUG_TRACE(ERROR_TAG, "BLE Cfg Rejected: Upgrade In Progress");
+                return; /* 升级会话期间禁止复位类操作 */
+            }
+            ble_apply_lorawan_cfg(data + 6);
+        } else {
+            DEBUG_TRACE(ERROR_TAG, "BLE Cfg Frame Length ERROR [%d]", len);
+        }
+    } else { /* BLE_FR_LORAWAN_SR */
+        if (len == 8 && data[6] == 0x01) {
+            if (upg_ble_active()) {
+                DEBUG_TRACE(ERROR_TAG, "BLE SR Rejected: Upgrade In Progress");
+                return; /* AT交互会阻塞主循环，升级会话期间禁用 */
+            }
+            ble_forward_module_sr();
+        } else {
+            DEBUG_TRACE(ERROR_TAG, "BLE SR Frame Length ERROR [%d]", len);
+        }
+    }
+}
+
 /**
  * @brief  处理来自蓝牙的数据
  * @param  data：接收到数据的数组
@@ -1063,6 +1244,17 @@ void callback_BLEJoinData(void)
  */
 void fromBleDataHandle(u8 *data, u16 len)
 {
+    if (upg_ble_rx(data, len)) { // 蓝牙升级帧（hkt+BIT3升级位）由升级状态机独占处理
+        return;
+    }
+
+    /* 0xA0/0xA1 LoRaWAN配置/调试帧：hkt+特殊类型0x00，与旧帧形(len在data[4..5])互不冲突 */
+    if (len >= 8 && data[0] == SYNC_HEAD[0] && data[1] == SYNC_HEAD[1] && data[2] == SYNC_HEAD[2] && data[3] == 0x00 &&
+        (data[5] == BLE_FR_LORAWAN_CFG || data[5] == BLE_FR_LORAWAN_SR)) {
+        ble_handle_lorawan_frame(data, len);
+        return;
+    }
+
     if (strstr((const char *)data, "Set Report Interval:") && len <= strlen("Set Report Interval:1440") && len >= strlen("Set Report Interval:10")) {
         char *valid = strstr((const char *)data, ":");
         u16 report_interval = atoi(valid + 1);

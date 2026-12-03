@@ -67,36 +67,37 @@
 #define SYSTEM_TIMER_BASE 1
 #define SEC_DELAY (1000 / SYSTEM_TIMER_BASE) // u16 不能超过65秒
 
-#define FUNC_LoRaWAN_ABP 0
-#define FUNC_LoRaWAN_SAMPLE 1
 
-#define FUNC_LoRaWAN_CN470_0 0 // 通道0-7
-#define FUNC_LoRaWAN_CN470_8 0 // 通道8-15
-#define FUNC_LoRaWAN_CN470A 0  // 通道25-32
-#define FUNC_LoRaWAN_IN865 0
-#define FUNC_LoRaWAN_EU868 0
-#define FUNC_LoRaWAN_US915 1
-#define FUNC_LoRaWAN_AU915 0
-#define FUNC_LoRaWAN_AU915_0  0
-#define FUNC_LoRaWAN_EU868_TO_US915 1
-#define FUNC_LoRaWAN_EU868_TO_AU915 0
-#define FUNC_LoRaWAN_AS923_AS1 0
-#define FUNC_LoRaWAN_AS923_AS2 0
-#define FUNC_LoRaWAN_AS923_3 0
+/* 2026-11-25 起新硬件版本谱系：>=65(0x41) 标记具备差分/全量新升级通道 + 0xA0 配置（现网 0x02 走旧 OTA） */
+// #define HARDWARE_VER 0x02
+#define HARDWARE_VER 0x41
+#define SOFTWARE_VER 0x0B
+#define PROCT_NAME "UDS100" 
+
+
+/* LoRaWAN region is a runtime configuration since the 0xA0 BLE protocol:
+ * band comes from the flash-backed cfg struct (see LoRaWAN_APPLY.h), this
+ * constant only seeds a blank/erased cfg page. Band codes (module AT+BAND):
+ * 6=CN470 7=CN470B 84=RU864 85=IN865 86=EU868 90=US915 91=AU915
+ * 92=KR920 93..96=AS923-1..4 */
+#define LoRaWAN_DEFAULT_BAND 86
+
+/* 1 = apply custom (non-standard) uplink/downlink FREQ tables per region,
+ * for custom-network deployments only. Stock builds use the module's own
+ * region defaults. */
+#define LORAWAN_CUSTOM_FREQ_ENABLE 0
+
+#define FUNC_LoRaWAN_SAMPLE 1
 
 #define LoRaWAN_DEFAULT_PORT 10
 #define LoRaWAN_DEFAULT_CLASS 0 // 0 – ClassA  2 – ClassC
 
 #define HIGH_LEVEL_DEBUG_ENABLE 0
-#define NOR_FLASH_ENABLE 1
-#define NORFLASH_DEBUG_PRINTF 1
+#define NOR_FLASH_ENABLE 0
+
 #define UD_CONVERT_CNT 5
 #define DEFAULT_REPORT_INTERVAL 30
 
-
-#define HARDWARE_VER 0x02
-#define SOFTWARE_VER 0x0A
-#define PROCT_NAME "UDS100"
 
 // 获取结构体成员大小
 #define GET_MEMBER_SIZE(type, member) sizeof(((type *)0)->member)

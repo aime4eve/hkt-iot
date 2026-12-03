@@ -457,41 +457,10 @@ void FLASH_Read_Gps_Locate_Interval(void)
 
     FLASH_Read_NWord(Address, &system_schedule_t, sizeof(system_schedule_t) / sizeof(int));
 
-    if (system_schedule_t.runMode == 0)
+    if (!RunModeConfigValid(&system_schedule_t)) // 配置无效（含模式2校验）：恢复默认
     {
-        if (system_schedule_t.idleReportInterval > 1440 || system_schedule_t.idleReportInterval < 1)
-        {
-            goto __config_default;
-        }
-    }
-    else if (system_schedule_t.runMode == 1)
-    {
-        // 时间段1
-        if (system_schedule_t.reportInterval[0] > 1440 || system_schedule_t.reportInterval[0] < 1 ||
-            system_schedule_t.start_hour[0] >= 24 || system_schedule_t.start_min[0] >= 60 ||
-            system_schedule_t.end_hour[0] >= 24 || system_schedule_t.end_min[0] >= 60)
-        {
-            goto __config_default;
-        }
-
-        // 时间段2
-        if (system_schedule_t.reportInterval[1] > 1440 || system_schedule_t.reportInterval[1] < 1 ||
-            system_schedule_t.start_hour[1] >= 24 || system_schedule_t.start_min[1] >= 60 ||
-            system_schedule_t.end_hour[1] >= 24 || system_schedule_t.end_min[1] >= 60)
-        {
-            goto __config_default;
-        }
-
-        if (system_schedule_t.idleReportInterval > 1440 || system_schedule_t.idleReportInterval < 1)
-        {
-            goto __config_default;
-        }
-    }
-    else
-    {
-    __config_default:
         memset(&system_schedule_t, 0, sizeof(system_schedule_t));
-        system_schedule_t.runMode = 0;
+        system_schedule_t.runMode = DEVICE_DEFAULT_RUN_MODE;
         system_schedule_t.idleReportInterval = 30;
     }
     device_t.gpsLocateInterval = system_schedule_t.idleReportInterval;
@@ -512,10 +481,11 @@ void FLASH_Reset_Param(void)
     // device_t.gpsLocateInterval = 30;
 
     memset(&system_schedule_t, 0, sizeof(system_schedule_t));
-    system_schedule_t.runMode = 0;
+    system_schedule_t.runMode = DEVICE_DEFAULT_RUN_MODE; // 出厂默认：模式2（0x12）
     system_schedule_t.idleReportInterval = 30;
     device_t.gpsLocateInterval = 30;
     gps_stamp = Timestamp;
+    GpsBatch_Reset(); // 复位不重启，清空模式2批次缓存
     
 
     /* 参数写入FLASH */

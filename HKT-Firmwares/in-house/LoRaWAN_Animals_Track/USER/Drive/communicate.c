@@ -42,7 +42,110 @@ u8 factoryMode;
 u8 keepRunFlag;
 u8 packSyncNumber;
 
+/* mode 2 GPS batch cache: RAM linear queue by design (cold boot loses at most
+ * one batch). Records are kept oldest-to-newest at index 0..count-1. When the
+ * queue is full the oldest record is dropped and the rest shift forward.
+ * Batch size (report granularity) and capacity are macros, so a different
+ * packing count later needs no structural rework. */
+static u32 gpsBatchLat[GPS_BATCH_CAPACITY];
+static u32 gpsBatchLon[GPS_BATCH_CAPACITY];
+static u8 gpsBatchCount;            /* records currently cached */
+static u16 gpsBatchUnreported;      /* records accumulated since the last report */
+static u8 gpsBatchFirstReport = 1;  /* 1 until the first report after power-on */
+static u8 gpsBatchReady;            /* report trigger latched by push, consumed by report */
+
 char tempBuf[500];
+
+/* 1 when current run mode is mode 2 (0x02 / 0x12) */
+u8 GpsBatch_ModeEnabled(void)
+{
+    return (system_schedule_t.runMode == 0x02 || system_schedule_t.runMode == 0x12);
+}
+
+/* push one locate record (failed locate pushes 0,0 to keep batch slots
+ * time-aligned); returns 1 when a report should be triggered:
+ * the first record after power-on reports immediately, afterwards one
+ * report per accumulated batch (a multiple of GPS_BATCH_RECORDS) */
+u8 GpsBatch_PushRecord(u32 lat, u32 lon)
+{
+    if (gpsBatchCount >= GPS_BATCH_CAPACITY)
+    {
+        /* full: drop the oldest record, shift the rest forward */
+        memmove(gpsBatchLat, gpsBatchLat + 1, sizeof(gpsBatchLat) - sizeof(gpsBatchLat[0]));
+        memmove(gpsBatchLon, gpsBatchLon + 1, sizeof(gpsBatchLon) - sizeof(gpsBatchLon[0]));
+        gpsBatchCount--;
+    }
+    gpsBatchLat[gpsBatchCount] = lat;
+    gpsBatchLon[gpsBatchCount] = lon;
+    gpsBatchCount++;
+    gpsBatchUnreported++;
+
+    if (!gpsBatchReady &&
+        (gpsBatchFirstReport ||
+         (gpsBatchUnreported >= GPS_BATCH_RECORDS &&
+          (gpsBatchUnreported % GPS_BATCH_RECORDS) == 0)))
+        gpsBatchReady = 1;
+
+    DEBUG_TRACE(LOG_TAG, "Gps Batch Push cache=%d unreported=%d ready=%d",
+                gpsBatchCount, gpsBatchUnreported, gpsBatchReady);
+    return gpsBatchReady;
+}
+
+/* drop the batch cache (factory reset / run-mode switch): the next record
+ * is treated like the first one after power-on */
+void GpsBatch_Reset(void)
+{
+    gpsBatchCount = 0;
+    gpsBatchUnreported = 0;
+    gpsBatchFirstReport = 1;
+    gpsBatchReady = 0;
+}
+
+/* copy one lat/lon group in big-endian protocol order */
+static void GpsBatch_CopyGroup(u8 *dest, u32 lat, u32 lon)
+{
+    dest[0] = lat >> 24;
+    dest[1] = (lat >> 16) & 0xFF;
+    dest[2] = (lat >> 8) & 0xFF;
+    dest[3] = lat & 0xFF;
+    dest[4] = lon >> 24;
+    dest[5] = (lon >> 16) & 0xFF;
+    dest[6] = (lon >> 8) & 0xFF;
+    dest[7] = lon & 0xFF;
+}
+
+/* validate one time segment; allowDisabled: all-zero segment means disabled (mode 2 only) */
+static u8 SegmentConfigValid(struct run_mode *schedule, u8 seg, u8 allowDisabled)
+{
+    u16 period = schedule->reportInterval[seg];
+
+    if (allowDisabled && period == 0 &&
+        schedule->start_hour[seg] == 0 && schedule->start_min[seg] == 0 &&
+        schedule->end_hour[seg] == 0 && schedule->end_min[seg] == 0)
+        return 1;
+
+    if (period < 1 || period > 1440)
+        return 0;
+    if (schedule->start_hour[seg] >= 24 || schedule->start_min[seg] >= 60 ||
+        schedule->end_hour[seg] >= 24 || schedule->end_min[seg] >= 60)
+        return 0;
+    return 1;
+}
+
+/* validate a 0x39 run-mode config, shared by downlink handler and flash read-back */
+u8 RunModeConfigValid(struct run_mode *schedule)
+{
+    if (schedule->idleReportInterval < 1 || schedule->idleReportInterval > 1440)
+        return 0;
+
+    if (schedule->runMode == 0) /* mode 0: fixed period, segments unused */
+        return 1;
+    if (schedule->runMode == 1) /* mode 1: both segments mandatory, no all-zero leniency */
+        return SegmentConfigValid(schedule, 0, 0) && SegmentConfigValid(schedule, 1, 0);
+    if (schedule->runMode == 0x02 || schedule->runMode == 0x12) /* mode 2 */
+        return SegmentConfigValid(schedule, 0, 1) && SegmentConfigValid(schedule, 1, 1);
+    return 0;
+}
 
 /**
  * @brief  快速分割短整型为字符串数组
@@ -177,6 +280,22 @@ u8 setDataPackage(enum DataType type, u8 *dest)
         dest[15] = system_schedule_t.idleReportInterval & 0xFF;
         dataLen += 15;
         break;
+    case DATATYPE_DEVICE_GPS_BATCH_LOCATION: // 模式2 定位信息数据（按时间顺序，旧在前）
+    {
+        u8 i, n, start;
+        u8 maxN = (system_schedule_t.runMode == 0x12) ? (2 * GPS_BATCH_RECORDS) : GPS_BATCH_RECORDS;
+        u8 *group = dest + 2;
+
+        /* 0x12 carries up to two batches (previous cycle + current);
+         * when more than maxN records are cached only the newest are sent */
+        n = (gpsBatchCount > maxN) ? maxN : gpsBatchCount;
+        start = gpsBatchCount - n; /* skip the older ones beyond maxN */
+        for (i = 0; i < n; i++, group += 8)
+            GpsBatch_CopyGroup(group, gpsBatchLat[start + i], gpsBatchLon[start + i]);
+        dest[1] = n; /* 定位数据条数 */
+        dataLen += 1 + n * 8;
+    }
+    break;
     // case DATATYPE_DEVICE_SYNC_PERIOD: // 设备数据同步周期 取值范围：10- 1440 （10分钟到24小时）。
     //     // dest[1] = device_t.reportInterval >> 8;
     //     // dest[2] = device_t.reportInterval & 0xFF;
@@ -433,39 +552,8 @@ void fromLoRaWANDataHandle(u8 *data, u16 len)
 
             schedule_t.idleReportInterval = srcHex[14] << 8 | srcHex[15];
 
-            if (schedule_t.runMode == 0)
+            if (!RunModeConfigValid(&schedule_t)) /* 参数不在有效范围内：整条指令无效 */
             {
-                if (schedule_t.idleReportInterval > 1440 || schedule_t.idleReportInterval < 1)
-                {
-                    goto __config_fail;
-                }
-            }
-            else if (schedule_t.runMode == 1)
-            {
-                // 时间段1
-                if (schedule_t.reportInterval[0] > 1440 || schedule_t.reportInterval[0] < 1 ||
-                    schedule_t.start_hour[0] >= 24 || schedule_t.start_min[0] >= 60 ||
-                    schedule_t.end_hour[0] >= 24 || schedule_t.end_min[0] >= 60)
-                {
-                    goto __config_fail;
-                }
-
-                // 时间段2
-                if (schedule_t.reportInterval[1] > 1440 || schedule_t.reportInterval[1] < 1 ||
-                    schedule_t.start_hour[1] >= 24 || schedule_t.start_min[1] >= 60 ||
-                    schedule_t.end_hour[1] >= 24 || schedule_t.end_min[1] >= 60)
-                {
-                    goto __config_fail;
-                }
-
-                if (schedule_t.idleReportInterval > 1440 || schedule_t.idleReportInterval < 1)
-                {
-                    goto __config_fail;
-                }
-            }
-            else
-            {
-            __config_fail:
                 vaild = 0;
                 DEBUG_TRACE(ERROR_TAG, "Config Schedule Function Fail");
             }
@@ -476,6 +564,11 @@ void fromLoRaWANDataHandle(u8 *data, u16 len)
 
             if (vaild) // 数据有效
             {
+                if (system_schedule_t.runMode != schedule_t.runMode)
+                {
+                    /* run mode switched: drop mode-2 batch cache */
+                    GpsBatch_Reset();
+                }
                 memcpy(&system_schedule_t, &schedule_t, sizeof(schedule_t));
                 FLASH_Write_Gps_Locate_Interval();
 
@@ -525,6 +618,8 @@ void Device_PeriodicReport(void)
 {
     u8 *dataHex = sendBuffer;
     u8 dataLen = 0;
+    u8 batchMode = GpsBatch_ModeEnabled();
+    u8 batchReady = (batchMode && gpsBatchReady);
     memset(sendBuffer, 0, sizeof(sendBuffer));
     sendNum = 0;
 
@@ -550,7 +645,7 @@ void Device_PeriodicReport(void)
     dataHex += dataLen;
     sendNum += dataLen;
 #endif
-    // if (device_t.sensor_t.latitude && device_t.sensor_t.longitude) //要求未获取到GPS信息是上报为0
+    if (!batchMode) // 模式2不上报单点经纬度，改用0x61批次定位数据
     {
         dataLen = setDataPackage(DATATYPE_DEVICE_LATITUDE, dataHex);
         dataHex += dataLen;
@@ -590,7 +685,40 @@ void Device_PeriodicReport(void)
     dataHex += dataLen;
     sendNum += dataLen;
 
+    if (batchReady) /* 模式2：批次满则附加0x61批量定位数据 */
+    {
+        dataLen = setDataPackage(DATATYPE_DEVICE_GPS_BATCH_LOCATION, dataHex);
+        dataHex += dataLen;
+        sendNum += dataLen;
+    }
+
     sendLoRaWANData();
+
+    if (batchReady)
+    {
+        /* rotate after the report: 0x12 keeps the newest GPS_BATCH_RECORDS
+         * records in the queue as the previous cycle (shift them to the
+         * front), 0x02 carries nothing (on send failure the full frame is
+         * already cached in lwrb) */
+        if (system_schedule_t.runMode == 0x12)
+        {
+            u8 keep = (gpsBatchCount > GPS_BATCH_RECORDS) ? GPS_BATCH_RECORDS : gpsBatchCount;
+            if (gpsBatchCount > keep)
+            {
+                memmove(gpsBatchLat, gpsBatchLat + (gpsBatchCount - keep), keep * sizeof(gpsBatchLat[0]));
+                memmove(gpsBatchLon, gpsBatchLon + (gpsBatchCount - keep), keep * sizeof(gpsBatchLon[0]));
+            }
+            gpsBatchCount = keep;
+        }
+        else
+        {
+            gpsBatchCount = 0; /* 0x02：不携带上一周期批次 */
+        }
+        gpsBatchUnreported = 0;
+        gpsBatchFirstReport = 0;
+        gpsBatchReady = 0;
+        DEBUG_TRACE(LOG_TAG, "Gps Batch Report Done, Cache=%d", gpsBatchCount);
+    }
 }
 
 /**

@@ -15,6 +15,7 @@
 #include "uart.h"
 #include <LoRaWAN_APPLY.h>
 #include <LoRaWAN_ATCMD.h>
+#include "upgrade_crc.h"
 
 /**
  * @brief  FLASH 字节写入
@@ -379,6 +380,57 @@ void FLASH_Reset_Param(void)
  * @param
  * @retval
  */
+/**
+ * @brief  写入LoRaWAN链路配置（0xA0协议持久化，KERMIT CRC随结构体末字段）
+ * @param
+ * @retval 写入状态 1：成功 0：失败
+ */
+ErrorStatus FLASH_Write_LoRaWAN_Cfg(void)
+{
+    ErrorStatus status;
+    u32 Address = FLASH_LORAWAN_CFG_ADDR;
+    u32 PAGEError;
+    FLASH_EraseInitTypeDef EraseInitStruct = {0};
+    uint64_t buffer[4] = {0}; /* 32B struct = 4 double words exactly */
+
+    lorawanCfg.crc16 = upg_crc16((const u8 *)&lorawanCfg, sizeof(lorawanCfg) - 2U);
+    memcpy(buffer, &lorawanCfg, sizeof(lorawanCfg));
+
+    EraseInitStruct.TypeErase = FLASH_TYPEERASE_PAGES;
+    EraseInitStruct.Banks = FLASH_BANK_1;
+    EraseInitStruct.Page = (Address - 0x08000000) / (2 * 1024);
+    EraseInitStruct.NbPages = 1;
+    HAL_FLASH_Unlock();
+    while (HAL_FLASHEx_Erase(&EraseInitStruct, &PAGEError) != HAL_OK)
+        ;
+    status = FLASH_Write_NDoubleWord(Address, buffer, 4);
+    HAL_FLASH_Lock();
+    return status;
+}
+
+/**
+ * @brief  读取LoRaWAN链路配置，页面空白/校验失败/字段非法时回落编译期默认值（不回写）
+ * @param
+ * @retval
+ */
+void FLASH_Read_LoRaWAN_Cfg(void)
+{
+    struct LoRaWANLinkCfg tmp;
+    uint64_t buffer[4] = {0};
+
+    FLASH_Read_NDoubleWord(FLASH_LORAWAN_CFG_ADDR, buffer, 4);
+    memcpy(&tmp, buffer, sizeof(tmp));
+
+    if (tmp.magic != LORAWAN_CFG_MAGIC || upg_crc16((const u8 *)&tmp, sizeof(tmp) - 2U) != tmp.crc16 || !LoRaWAN_CfgValidate(&tmp)) {
+        LoRaWAN_CfgSetDefaults();
+        DEBUG_TRACE(FLASH_TAG, "LoRaWAN Cfg: use defaults band[%d] rx2[%d,%d]", lorawanCfg.band, lorawanCfg.rx2_dr, lorawanCfg.rx2_freq);
+    } else {
+        memcpy(&lorawanCfg, &tmp, sizeof(lorawanCfg));
+        DEBUG_TRACE(FLASH_TAG, "LoRaWAN Cfg: band[%d] dr[%d] power[%d] port[%d] class[%d] %s", lorawanCfg.band, lorawanCfg.dr,
+                    lorawanCfg.power, lorawanCfg.port, lorawanCfg.class, lorawanCfg.activation ? "ABP" : "OTAA");
+    }
+}
+
 void FLASH_Read_Param(void)
 {
     INFO("\n************************************************************\n");
@@ -393,6 +445,7 @@ void FLASH_Read_Param(void)
     FLASH_Read_Gps_Period();      // 读GPS上报周期
     FLASH_Read_Acc_Reference();
     FLASH_Read_Ud_Reference();
+    FLASH_Read_LoRaWAN_Cfg(); /* 区域/链路配置（0xA0 持久化，空白回落 LoRaWAN_DEFAULT_BAND） */
     FLASH_Clear_Update_Flag();
 
     memcpy(LoRaWAN.AppKEY, appKey, sizeof(LoRaWAN.AppKEY));

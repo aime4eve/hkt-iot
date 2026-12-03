@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 共享根：蓝牙调试日志（BleDebugScreen 写入 external-files/ble_debug/） -->
+<paths>
+    <external-files-path
+        name="ble_debug"
+        path="ble_debug/" />
+</paths>

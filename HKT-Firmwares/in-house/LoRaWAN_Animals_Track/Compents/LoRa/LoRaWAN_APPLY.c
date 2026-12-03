@@ -304,6 +304,11 @@ void LoRaWAN_Init(void)
     AT_LoRaWAN_setAPPKEY();
 #endif
 
+    AT_LoRaWAN_setJOIN();
+#if FUNC_GPS_BATCH_DEFAULT
+    AT_LoRaWAN_setADR(0);
+#endif
+
     // AT_LoRaWAN_setDebug(0);
     AT_LoRaWAN_setDataRate(3);
 #if FUNC_LoRaWAN_CN470_0
@@ -339,9 +344,7 @@ void LoRaWAN_Init(void)
     AT_LoRaWAN_setClass(LoRaWAN_DEFAULT_CLASS);
     AT_LoRaWAN_setPORT(LoRaWAN_DEFAULT_PORT);
     AT_LoRaWAN_setConfirm(1, 3);
-    // AT_LoRaWAN_setConfirm(0, 3);
 
-    AT_LoRaWAN_setJOIN();
     // AT_LoRaWAN_setCSMA();
     // AT_LoRaWAN_setBaudTimeout(50);
     // AT_LoRaWAN_getBaudTimeout();

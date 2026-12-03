@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -28,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,17 +49,24 @@ import com.hkt.ble.bletools.designsystem.clickableBox
 import com.hkt.ble.bletools.designsystem.hkt
 import com.hkt.ble.bletools.model.LanguageStore
 import com.hkt.ble.bletools.model.LogStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
- * 蓝牙调试模式页（0xA2，LoRaWAN_ParkingSensor 固件 ≥ 60.X，2026-11）。
+ * 蓝牙调试模式页（0xA2，LoRaWAN_ParkingSensor 固件 SW>30，2026-11）。
  *
  * 隐藏入口：详情页头部「固件 v…·电量…」meta 连点 10 次（计数与版本闸门在 DeviceDetailScreen）。
  * - 两个开关只做本地选择，选定后按「下发调试配置」一次下发 0xA2（17B 定长帧，仅蓝牙），
  *   等 0xFF ACK；超时/被拒回滚开关显示
- * - 数据接收窗口：固件 system_debug 周期透传文本经 rawTextHandler 追加（保留最近 [MAX_LINES] 行，
- *   行首加 APP 接收时刻）
+ * - 数据接收窗口（2026-12-02 优化）：保留最近 [MAX_LINES]=1000 行；**智能跟随**——仅当用户
+ *   停在底部时新行才自动滚动，向上翻阅不被打断，脱离底部时右下角出现「↓ 最新」跳回按钮
+ * - 蓝牙日志：开启「记录到文件」后，收到的每行透传数据同步追加写入本地文本
+ *   （Android/data/<包名>/files/ble_debug/BleDebug_<设备>_<时间>.txt），可经系统分享面板导出分析；
+ *   文件按会话滚动新建，关闭开关只停止追加、文件保留
  * - 生命周期与 LoRaWANConfigScreen 同纪律：进页停轮询（FD-004）+ 独占 rawTextHandler，离开释放；
  *   固件侧断开蓝牙自动全关，本页开关是本次连接的本地视图
  */
@@ -65,6 +75,7 @@ fun BleDebugScreen(session: DeviceSession, onBack: () -> Unit) {
     val c = LocalHktColors.current
     val zh = LanguageStore.isZh
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var debugOn by remember { mutableStateOf(false) }      // 乐观显示值（ACK 前即可见）
     var sleepOn by remember { mutableStateOf(false) }
@@ -72,17 +83,30 @@ fun BleDebugScreen(session: DeviceSession, onBack: () -> Unit) {
     var ackedSleep by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var statusErr by remember { mutableStateOf<String?>(null) }
-    val lines = remember { mutableStateListOf<String>() }  // 接收窗口环形缓冲
+    val lines = remember { mutableStateListOf<String>() }  // 接收窗口缓冲
     val seq = remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
+
+    // 蓝牙日志落盘（2026-12-02）：开关开启时新建会话文件，逐行追加
+    var logEnabled by remember { mutableStateOf(false) }
+    var logFile by remember { mutableStateOf<File?>(null) }
+    var logCount by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
         session.setPollingSuspended(true)
         session.rawTextHandler = { data ->
             val text = data.decodeToString().trim()
             if (text.isNotEmpty()) {
+                val stamped = stamp() + text
                 if (lines.size >= MAX_LINES) lines.removeAt(0)
-                lines.add(stamp() + text)
+                lines.add(stamped)
+                val f = logFile
+                if (logEnabled && f != null) {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { f.appendText(stamped + "\n") }
+                        logCount += 1
+                    }
+                }
             }
             true
         }
@@ -93,9 +117,33 @@ fun BleDebugScreen(session: DeviceSession, onBack: () -> Unit) {
     }
     BackHandler { onBack() }
 
-    // 新行自动滚到底（跟随透传流）
+    // 开启记录时创建会话文件（app 外部私有目录，无需权限，可用文件管理器/USB 取出）
+    LaunchedEffect(logEnabled) {
+        if (logEnabled && logFile == null) {
+            val f = runCatching {
+                val dir = File(context.getExternalFilesDir(null), "ble_debug").apply { mkdirs() }
+                val name = "BleDebug_${session.deviceName.replace(Regex("[^A-Za-z0-9_-]"), "_")}_" +
+                    SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".txt"
+                File(dir, name).also {
+                    it.appendText(
+                        "HKT BLETools 蓝牙调试日志 · ${session.deviceName} · 开始于 ${Date()}\n\n",
+                    )
+                }
+            }.getOrNull()
+            if (f != null) logFile = f else logEnabled = false
+        }
+    }
+
+    // 智能跟随（2026-12-02）：仅当停在底部（末两行内）才随新行滚动；翻阅历史时不打断
+    val atBottom by remember {
+        derivedStateOf {
+            val last = lines.size - 1
+            val info = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+            info == null || info.index >= last - 1
+        }
+    }
     LaunchedEffect(lines.size) {
-        if (lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
+        if (lines.isNotEmpty() && atBottom) listState.animateScrollToItem(lines.size - 1)
     }
 
     fun apply(newDebug: Boolean, newSleep: Boolean) {
@@ -172,17 +220,35 @@ fun BleDebugScreen(session: DeviceSession, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             ConfigSection(title = if (zh) "数据接收" else "Data Stream") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (zh) "${lines.size} 条" else "${lines.size} lines",
-                        style = hkt(11f),
-                        color = c.text2,
-                        modifier = Modifier.weight(1f),
-                    )
+                // 记录到文件开关（整行点击切换）+ 状态行（窗口行数 / 已落盘行数 / 文件名）
+                Box {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            if (zh) "记录到文件" else "Log to file",
+                            style = hkt(13f),
+                            color = c.text,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HktSwitch(isOn = logEnabled)
+                    }
+                    Box(Modifier.matchParentSize().clickableBox { logEnabled = !logEnabled })
+                }
+                Text(
+                    buildString {
+                        append(if (zh) "${lines.size} 条" else "${lines.size} lines")
+                        if (logFile != null) append(if (zh) " · 已记录 $logCount 行" else " · logged $logCount")
+                        if (logFile != null) append(" · ${logFile!!.name}")
+                    },
+                    style = hkt(10f),
+                    color = c.text2,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     LinkButton(title = if (zh) "清空" else "Clear") { lines.clear() }
+                    Spacer(Modifier.weight(1f))
+                    LinkButton(title = if (zh) "分享日志" else "Share log") {
+                        logFile?.let { if (it.length() > 0L) shareLogFile(context, it, if (zh) "蓝牙调试日志" else "BLE debug log") }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -218,6 +284,21 @@ fun BleDebugScreen(session: DeviceSession, onBack: () -> Unit) {
                             )
                         }
                     }
+                    // 脱离底部时的「跳回最新」悬浮按钮（翻阅历史不被新行打断）
+                    if (!atBottom) {
+                        Text(
+                            if (zh) "↓ 最新" else "↓ Latest",
+                            style = hkt(11f),
+                            color = c.info,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .background(c.card.copy(alpha = 0.95f), CircleShape)
+                                .clickableBox { scope.launch { listState.animateScrollToItem(lines.size - 1) } }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
         }
@@ -234,4 +315,17 @@ private fun stamp(): String {
     )
 }
 
-private const val MAX_LINES = 300
+/** 分享日志文件（FileProvider URI + 系统分享面板）。 */
+private fun shareLogFile(context: android.content.Context, file: File, title: String) {
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(intent, title))
+    }
+}
+
+private const val MAX_LINES = 1000

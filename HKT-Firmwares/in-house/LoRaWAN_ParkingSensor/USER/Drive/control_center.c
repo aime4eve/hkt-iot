@@ -85,6 +85,8 @@ void systemLowPowerMode_Process(void)
          !device_t.power_on)) {
 
     __sleep:
+        
+        ble_debug_log();
         if (getLoRaWANStatus() == LoRaWAN_WAKE_STATUS)
             setLoRaWANStatus(LoRaWAN_SLEEP_STATUS);
 
@@ -164,6 +166,9 @@ void systemLowPowerMode_Process(void)
                 device_t.vcs_wake_event = 0;
             }
             if (device_t.ble_wake_event) {
+                if(BLEDebugMode){
+                    device_t.ble_wake_event = 0;
+                }
                 DEBUG_TRACE(LOG_TAG, "Device Wake Up From BLE");
             }
             if (device_t.lptime_wake_event) {
@@ -175,7 +180,7 @@ void systemLowPowerMode_Process(void)
         }
 
         magnetometer_init();
-        convert_light_sensor();
+        // convert_light_sensor();
 
         if (((dataReportTimestamp <= Timestamp || device_t.sync_state) && LoRaWAN.joinState) ||
             (!LoRaWAN.joinState && reconnect_stamp <= Timestamp)) {
@@ -988,7 +993,7 @@ void system_debug(void)
         return;
 
     if (device_t.ble_sleep_mode) {
-        if (!check_delay_expired(covert_time, 500))
+        if (!check_delay_expired(covert_time, 1000))
             return;
     } else {
         if (!check_delay_expired(covert_time, 3000))
@@ -1010,4 +1015,27 @@ void system_debug(void)
              device_t.park_state, device_t.park_mode, convertedValue);
     BLE_SendCMD(output);
     DEBUG_TRACE(LOG_TAG, "%s", output);
+}
+
+
+void ble_debug_log(void)
+{
+    char output[256];
+
+    if (!BLEDebugMode)
+        return;
+    if (!device_t.power_on)
+        return;
+    memset(output, 0, sizeof(output));
+    /* 行首时间戳对齐事件时序，行尾电量便于观察计数模型（2026-11-15 日志优化项1+2） */
+    snprintf(output, sizeof(output),
+             "mag: diff[%d %d %d] base[%d %d %d] cur[%d %d %d] state[%d]\nrkb power[%d %d %d %d %d %d %d %d %d "
+             "%d] state[%d]\npark state[%d] mode[%d] light[%d]\n",
+             qmc5883l_t.offset.x - qmc5883l_t.xyz.x, qmc5883l_t.offset.y - qmc5883l_t.xyz.y, qmc5883l_t.offset.z - qmc5883l_t.xyz.z,
+             qmc5883l_t.offset.x, qmc5883l_t.offset.y, qmc5883l_t.offset.z, qmc5883l_t.xyz.x, qmc5883l_t.xyz.y, qmc5883l_t.xyz.z, qmc5883l_t.is_changed,
+             rkb1145d_t.adjust_power[0], rkb1145d_t.adjust_power[1], rkb1145d_t.adjust_power[2], rkb1145d_t.adjust_power[3],
+             rkb1145d_t.adjust_power[4], rkb1145d_t.adjust_power[5], rkb1145d_t.adjust_power[6], rkb1145d_t.adjust_power[7],
+             rkb1145d_t.adjust_power[8], rkb1145d_t.adjust_power[9], rkb1145d_t.is_changed,
+             device_t.park_state, device_t.park_mode, convertedValue);
+    BLE_SendCMD(output);
 }

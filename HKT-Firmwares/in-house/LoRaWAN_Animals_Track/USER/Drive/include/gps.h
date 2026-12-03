@@ -97,7 +97,10 @@ extern "C"
 
 /* convergence filter tunables */
 #define GPS_DRIFT_THRESHOLD_M 50.0 /* drift gate: fixes farther than this (m) are rejected */
-#define GPS_CONV_MIN_ACCEPT 3      /* consistent fixes (incl. anchor) required to report */
+#define GPS_DRIFT_THRESHOLD_STAY_M 25.0 /* tightened drift gate while stationary (m) */
+#define GPS_STATIONARY_SPEED_MPS 0.5 /* below this speed (m/s) device is treated as stationary */
+#define GPS_CONV_WARMUP_FIXES 3    /* first fixes after (re)acquisition dropped (worst HDOP) */
+#define GPS_CONV_MIN_ACCEPT 10     /* consistent fixes (incl. anchor) required to report */
 #define GPS_CONV_MAX_REJECT 5      /* consecutive rejected fixes before re-anchor to latest */
 #define GPS_LOCATE_TIMEOUT_S 180   /* locate window timeout, seconds */
 

@@ -770,7 +770,7 @@ namespace HktPackTool
     {
         public const int HKTU_HDR = 24;
         public const int DIFF_HDR = 48;
-        public const uint PID = 0x0007;
+        public const uint PID = 0x0007;              // 全产品线统一（2026-11-27 用户裁决：单一 ID 减少维护）
         public const uint CID = 0xFFFF;
         public const uint LEVEL = 4096;
         public const int APP_MAX = 0x2C000;          // 176KB image cap
@@ -1377,7 +1377,7 @@ namespace HktPackTool
                     int hw = ParseBox(tbHw, "目标 HW"), sw = ParseBox(tbSw, "目标 SW");
                     int bhw = ParseBox(tbBaseHw, "底包 HW"), bsw = ParseBox(tbBaseSw, "底包 SW");
                     r = Package.MakeDiff(oldB, bin, hw, sw, bhw, bsw, log);
-                    outPath = CombineOut(tbNew.Text, string.Format("_V{0}.{1}_diff.bin", hw, sw));
+                    outPath = CombineOut(tbNew.Text, "_Diff.bin");   // 版本号已在源文件名内，不再附加（2026-11-21 用户裁决）
                 }
                 else
                 {
@@ -1385,7 +1385,7 @@ namespace HktPackTool
                     bin = File.ReadAllBytes(tbNew.Text);
                     int hw = ParseBox(tbHw, "目标 HW"), sw = ParseBox(tbSw, "目标 SW");
                     r = Package.MakeFull(bin, hw, sw, log);
-                    outPath = CombineOut(tbNew.Text, string.Format("_V{0}.{1}_full.bin", hw, sw));
+                    outPath = CombineOut(tbNew.Text, "_Full.bin");   // 同上：只加后缀不加版本
                 }
                 File.WriteAllBytes(outPath, r.File);
                 tbLog.AppendText(log.ToString());

@@ -12,6 +12,14 @@ extern "C"
 
 #define lwrb_buffer_size (100 * 10) // 保存10条标准长度数据
 
+#if FUNC_GPS_BATCH_DEFAULT /* config.h switch: firmware default run mode */
+#define DEVICE_DEFAULT_RUN_MODE 0x12 /* mode 2: GPS batch report with previous cycle */
+#else
+#define DEVICE_DEFAULT_RUN_MODE 0x00 /* mode 0: fixed period report */
+#endif
+#define GPS_BATCH_RECORDS 4  /* mode 2: location records per uplink batch (report granularity) */
+#define GPS_BATCH_CAPACITY 8 /* mode 2: queue capacity, keep >= 2 x GPS_BATCH_RECORDS for 0x12 carry */
+
     enum DeviceType
     {
         LoRaWAN_IR_PEOPLE_COUNTER = 1,     // LoRaWAN红外线人流量计数器
@@ -57,6 +65,7 @@ extern "C"
         DATATYPE_DEVICE_VOC_LEVEL,                        // 空气中VOC含量等级
         DATATYPE_DEVICE_SYNC_DATA = 0x32,                 // 设备主动同步数据
         DATATYPE_DEVICE_RUN_CONFIG = 0x39,                // 运行模式配置
+        DATATYPE_DEVICE_GPS_BATCH_LOCATION = 0x61,        // 定位信息数据（模式2批量上报）
         DATATYPE_DEVICE_SYNC_TIME = 0x80,                 // 同步时间
         DATATYPE_DEVICE_POWER_WAY,                        // 设备供电方式 0电池 1市电
         DATATYPE_DEVICE_WORK_MODE,                        // 设备工作模式 0正常模式 1节能模式（低功耗模式）
@@ -118,6 +127,10 @@ extern "C"
     extern u8 keepRunFlag;
     extern struct run_mode system_schedule_t;
 
+    u8 RunModeConfigValid(struct run_mode *schedule); // validate 0x39 run-mode config (all modes)
+    u8 GpsBatch_ModeEnabled(void);                    // 1 when run mode is mode 2 (0x02/0x12)
+    u8 GpsBatch_PushRecord(u32 lat, u32 lon);         // push one locate record, 1 when batch is full
+    void GpsBatch_Reset(void);                        // drop the batch cache (factory reset / mode switch)
     u8 setDataPackage(enum DataType type, u8 *dest);
     ErrorStatus checkDevEUI(u8 *data);
 

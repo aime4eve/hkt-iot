@@ -112,6 +112,10 @@ struct qmc5883l {
 
 extern struct qmc5883l qmc5883l_t;
 
+/* 0x62 磁力计每轴检测阈值（BLE 寄存器，u16 counts 直接作阈值，宏 500 兜底）：
+ * threshold 即最终裁决线——写入直赋、校准不重置、无自适应浮动；
+ * flash Mag_Param 槽3/4/5 照旧持久化 */
+
 void magnetometer_standby(void);
 bool magnetometer_is_actived(void);
 void magnetometer_init(void);

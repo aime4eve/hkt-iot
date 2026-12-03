@@ -41,6 +41,31 @@
   "firmwareReference": "communicate.c BLE_FR_BLE_DEBUG branch (replaces legacy switchBLEDebug/Sleep string commands); checksum 0xEC"
  },
  {
+  "id": "LW-MAGSENS-001",
+  "device": "MPS100",
+  "purpose": "APP 0x62 magnetometer per-axis threshold write (value IS the threshold; data 3x u16 BE counts, 500=factory default macro, larger = less sensitive). Firmware assigns qmc5883l_t.threshold directly, persists to Mag_Param slots3/4/5 main+backup pages and replies 0xFF ACK",
+  "request": "686B7400016201F401F401F489",
+  "expected": {
+   "deviceAction": "threshold X=Y=Z=500 -> flash -> ACK 0xFF"
+  },
+  "firmwareReference": "communicate.c ble_apply_mag_sensitivity + BLE_FR_MAG_SENSITIVITY branch (len==13); checksum 0x89"|Y<<16)/slot9(Z) main+backup pages and replies 0xFF ACK",
+  "request": "686B74000162646E78F4",
+  "expected": {
+   "deviceAction": "coef X=1.00 Y=1.10 Z=1.20 -> flash -> ACK 0xFF"
+  },
+  "firmwareReference": "communicate.c ble_apply_mag_sensitivity + BLE_FR_MAG_SENSITIVITY branch (len==10); checksum 0xF4"
+ },
+ {
+  "id": "LW-MAGSENS-002",
+  "device": "MPS100",
+  "purpose": "APP 0x62 sensitivity query (data=0x01, 8B); device replies 10B hkt frame with current per-axis coefficients x100",
+  "request": "686B7400016201AB",
+  "expected": {
+   "deviceAction": "reply 68 6B 74 00 <seq> 62 <X> <Y> <Z> <sum>"
+  },
+  "firmwareReference": "communicate.c callback_BLEMagSensitivity; checksum 0xAB"
+ },
+ {
   "id": "LW-CONFIG-001",
   "device": "MPS100",
   "purpose": "APP 0xA0 write config (33B payload, 40B frame): EU868 / chmask 0007 / rx2 DR1 869.525MHz / ADR on / confirmed cnt3 / power 0 / DR5 / OTAA / class A / port 10 / DevEUI 1122334455667788 (read-only field, ignored by firmware)",

@@ -176,10 +176,10 @@ static void SystemTimer(void)
 		systime.tm_sec = 0;
 		systime.tm_min++;
 		sysTimeSwitchToRtcTime();
-		if (system_schedule_t.runMode == 1 && Timestamp > 1682870400) // 定时场景 时间必须大于20230501
+		if (system_schedule_t.runMode && Timestamp > 1682870400) // 定时场景(模式1/2) 时间必须大于20230501
 		{
-			// 时间段1开始时间
-			if (systime.tm_hour == system_schedule_t.start_hour[0] && systime.tm_min == system_schedule_t.start_min[0])
+			// 时间段1开始时间（周期为0表示该时间段未配置，模式2允许）
+			if (system_schedule_t.reportInterval[0] && systime.tm_hour == system_schedule_t.start_hour[0] && systime.tm_min == system_schedule_t.start_min[0])
 			{
 				device_t.gpsLocateInterval = system_schedule_t.reportInterval[0];
 				gps_stamp = Timestamp;
@@ -192,8 +192,8 @@ static void SystemTimer(void)
 				// 定时任务结束倒计时  补偿2.5min/h
 				runTime = (scheduleHour * 60 + scheduleMin) * 60 + (scheduleHour * 60 + scheduleMin) * 2.5;
 			}
-			// 时间段2开始时间
-			else if (systime.tm_hour == system_schedule_t.start_hour[1] && systime.tm_min == system_schedule_t.start_min[1])
+			// 时间段2开始时间（周期为0表示该时间段未配置，模式2允许）
+			else if (system_schedule_t.reportInterval[1] && systime.tm_hour == system_schedule_t.start_hour[1] && systime.tm_min == system_schedule_t.start_min[1])
 			{
 				device_t.gpsLocateInterval = system_schedule_t.reportInterval[1];
 				gps_stamp = Timestamp;

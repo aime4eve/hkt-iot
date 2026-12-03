@@ -445,9 +445,9 @@ void FLASH_Read_Mag_Param(void)
     qmc5883l_t.threshold.z = buffer[5];
     qmc5883l_t.is_calibration = buffer[6];
     qmc5883l_t.state = buffer[7];
-    // 数据出错，超出范围
-    if (qmc5883l_t.state > MAGNETOMETER_IN_WORK || qmc5883l_t.threshold.x < MAGNETOMETER_THRESHOLD_X / 2 ||
-        qmc5883l_t.threshold.y < MAGNETOMETER_THRESHOLD_Y / 2 || qmc5883l_t.threshold.z < MAGNETOMETER_THRESHOLD_Z / 2) {
+    /* 阈值=0x62 配置值即最终裁决线（宏 500 兜底），下限用绝对小值防 0xFFFFFFFF 垃圾值 */
+    if (qmc5883l_t.state > MAGNETOMETER_IN_WORK || qmc5883l_t.threshold.x < 20 ||
+        qmc5883l_t.threshold.y < 20 || qmc5883l_t.threshold.z < 20) {
 
         // 读取异常时读备份区域数据
         Address = FLASH_MAG_PARAM_BACK_ADDR;
@@ -460,8 +460,8 @@ void FLASH_Read_Mag_Param(void)
         qmc5883l_t.threshold.z = buffer[5];
         qmc5883l_t.is_calibration = buffer[6];
         qmc5883l_t.state = buffer[7];
-        if (qmc5883l_t.state > MAGNETOMETER_IN_WORK || qmc5883l_t.threshold.x < MAGNETOMETER_THRESHOLD_X / 2 ||
-            qmc5883l_t.threshold.y < MAGNETOMETER_THRESHOLD_Y / 2 || qmc5883l_t.threshold.z < MAGNETOMETER_THRESHOLD_Z / 2) {
+        if (qmc5883l_t.state > MAGNETOMETER_IN_WORK || qmc5883l_t.threshold.x < 20 ||
+            qmc5883l_t.threshold.y < 20 || qmc5883l_t.threshold.z < 20) {
 
             memset(&qmc5883l_t, 0, sizeof(qmc5883l_t));
             qmc5883l_t.threshold.x = MAGNETOMETER_THRESHOLD_X;

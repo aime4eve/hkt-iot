@@ -521,9 +521,9 @@ void callback_BLEQuery(void)
     dataHex += dataLen;
     sendNum += dataLen;
 
-    dataLen = setDataPackage(DATATYPE_DEVICE_TAMPER_STATE, dataHex);
-    dataHex += dataLen;
-    sendNum += dataLen;
+    // dataLen = setDataPackage(DATATYPE_DEVICE_TAMPER_STATE, dataHex);
+    // dataHex += dataLen;
+    // sendNum += dataLen;
 
     dataLen = setDataPackage(DATATYPE_DEVICE_SYNC_PERIOD, dataHex);
     dataHex += dataLen;
@@ -741,6 +741,9 @@ void callback_BLEJoinData(void)
  *   data[0]设备类型(0=地磁,非0拒绝) data[1]调试开关(0/1) data[2]连接时允许睡眠(0/1)
  *   data[3..9]预留忽略；生效回 0xFF ACK；断开蓝牙自动全关（见 ble_wake_event 处理）。
  *   代替旧字符串命令 switchBLEDebugON/OFF、switchBLESleepON/OFF
+ * 0x62 磁力计每轴检测阈值（值即阈值）：写入 data=X/Y/Z 各 u16 大端 counts（13字节帧，
+ *   500=5.00）；查询 data=0x01（8字节帧，应答 13字节帧带三轴当前阈值）。阈值即最终裁决线
+ *   （宏 500 兜底，0 值拒绝），写后立即生效并落盘 Mag_Param 槽3/4/5（主/备页），回 0xFF ACK
  * 33字节配置载荷（大端多字节）：
  *   band(1) chmask位图(9) rx2_dr(1) rx2_freq(4) adr(1) confirm(1) confirm_cnt(1)
  *   power(2) dr(2) activation(1) class(1) port(1) deveui(8只读) */
@@ -748,6 +751,7 @@ void callback_BLEJoinData(void)
 #define BLE_FR_LORAWAN_SR 0xA1
 #define BLE_FR_BATTERY_CALIB 0x8E
 #define BLE_FR_BLE_DEBUG 0xA2
+#define BLE_FR_MAG_SENSITIVITY 0x62
 #define BLE_CFG_PAYLOAD_LEN 33
 
 /**
@@ -895,7 +899,57 @@ static void ble_apply_battery_calib(u8 percent)
 }
 
 /**
- * @brief  0xA0/0xA1/0x8E帧入口（校验+分发）
+ * @brief  0x62灵敏度查询应答：hkt 00 seq 62 <X> <Y> <Z> sum（每轴 coef×100），共10字节
+ * @param
+ * @retval
+ */
+static void callback_BLEMagSensitivity(void)
+{
+    u8 sum = 0;
+    u8 i;
+
+    memset(uartBle.sendData, 0, 13);
+    memcpy(uartBle.sendData, SYNC_HEAD, 3);
+    uartBle.sendData[3] = 0;
+    uartBle.sendData[4] = packSyncNumber++;
+    uartBle.sendData[5] = BLE_FR_MAG_SENSITIVITY;
+    uartBle.sendData[6] = (u8)(qmc5883l_t.threshold.x >> 8);
+    uartBle.sendData[7] = (u8)qmc5883l_t.threshold.x;
+    uartBle.sendData[8] = (u8)(qmc5883l_t.threshold.y >> 8);
+    uartBle.sendData[9] = (u8)qmc5883l_t.threshold.y;
+    uartBle.sendData[10] = (u8)(qmc5883l_t.threshold.z >> 8);
+    uartBle.sendData[11] = (u8)qmc5883l_t.threshold.z;
+
+    for (i = 0; i < 12; i++)
+        sum += uartBle.sendData[i];
+    uartBle.sendData[12] = sum;
+
+    uartBle.sendLen = 13;
+    BLE_SendData(uartBle.sendData, uartBle.sendLen);
+    DebugHexInfo("BLESend", uartBle.sendData, uartBle.sendLen);
+}
+
+/**
+ * @brief  应用0x62每轴检测阈值：直赋阈值结构体→落盘主/备页→ACK（立即生效无需重启）
+ * @param  data：6字节 X/Y/Z 各 u16 大端 counts（值即阈值，500=5.00）
+ * @retval
+ */
+static void ble_apply_mag_sensitivity(const u8 *data)
+{
+    qmc5883l_t.threshold.x = (short)(((u16)data[0] << 8) | data[1]);
+    qmc5883l_t.threshold.y = (short)(((u16)data[2] << 8) | data[3]);
+    qmc5883l_t.threshold.z = (short)(((u16)data[4] << 8) | data[5]);
+    if (FLASH_Write_Mag_Param() != SUCCESS || FLASH_Write_Mag_Param_Back() != SUCCESS) {
+        DEBUG_TRACE(ERROR_TAG, "Mag Sensitivity Flash Write FAIL");
+        return; /* 不应答，APP 超时可见失败 */
+    }
+    DEBUG_TRACE(LOG_TAG, "Mag Threshold Set To %d/%d/%d",
+                qmc5883l_t.threshold.x, qmc5883l_t.threshold.y, qmc5883l_t.threshold.z);
+    callback_BLEAck();
+}
+
+/**
+ * @brief  0xA0/0xA1/0x8E/0x62帧入口（校验+分发）
  * @param  data：完整帧（含帧头与校验）
  * @param  len：帧长度
  * @retval
@@ -953,6 +1007,28 @@ static void ble_handle_lorawan_frame(u8 *data, u16 len)
         } else {
             DEBUG_TRACE(ERROR_TAG, "BLE Debug Frame Length ERROR [%d]", len);
         }
+    } else if (data[5] == BLE_FR_MAG_SENSITIVITY) {
+        /* 0x62 磁力计每轴检测阈值（值即阈值）：查询=data=0x01（8字节帧）；
+         * 写入=data=X/Y/Z 各 u16 大端 counts（13字节帧，500=5.00，0 值拒绝） */
+        if (len == 8 && data[6] == 0x01) {
+            if (upg_ble_active()) {
+                DEBUG_TRACE(ERROR_TAG, "BLE Mag Sens Rejected: Upgrade In Progress");
+                return;
+            }
+            callback_BLEMagSensitivity(); /* 查询：回当前三轴阈值 */
+        } else if (len == 13) {
+            if (upg_ble_active()) {
+                DEBUG_TRACE(ERROR_TAG, "BLE Mag Sens Rejected: Upgrade In Progress");
+                return;
+            }
+            if (((data[6] << 8) | data[7]) == 0 || ((data[8] << 8) | data[9]) == 0 || ((data[10] << 8) | data[11]) == 0) {
+                DEBUG_TRACE(ERROR_TAG, "BLE Mag Threshold Value ERROR");
+                return; /* 0 值非法（垃圾防护），不应答 */
+            }
+            ble_apply_mag_sensitivity(data + 6);
+        } else {
+            DEBUG_TRACE(ERROR_TAG, "BLE Mag Sensitivity Frame Length ERROR [%d]", len);
+        }
     } else { /* BLE_FR_LORAWAN_SR */
         if (len == 8 && data[6] == 0x01) {
             if (upg_ble_active()) {
@@ -978,10 +1054,10 @@ void fromBleDataHandle(u8 *data, u16 len)
         return;
     }
 
-    /* 0xA0/0xA1/0x8E/0xA2 LoRaWAN配置/调试/电量校准/BLE调试帧：hkt+特殊类型0x00，与旧帧形(len在data[4..5])互不冲突 */
+    /* 0xA0/0xA1/0x8E/0xA2/0x62 LoRaWAN配置/调试/电量校准/BLE调试/磁灵敏度帧：hkt+特殊类型0x00，与旧帧形(len在data[4..5])互不冲突 */
     if (len >= 8 && data[0] == SYNC_HEAD[0] && data[1] == SYNC_HEAD[1] && data[2] == SYNC_HEAD[2] && data[3] == 0x00 &&
         (data[5] == BLE_FR_LORAWAN_CFG || data[5] == BLE_FR_LORAWAN_SR || data[5] == BLE_FR_BATTERY_CALIB ||
-         data[5] == BLE_FR_BLE_DEBUG)) {
+         data[5] == BLE_FR_BLE_DEBUG || data[5] == BLE_FR_MAG_SENSITIVITY)) {
         ble_handle_lorawan_frame(data, len);
         return;
     }
@@ -1206,6 +1282,7 @@ void fromBleDataHandle(u8 *data, u16 len)
             DEBUG_TRACE(LOG_TAG, "Recv BLE Power CMD [%02X]", data[10]);
             callback_BLEAck();
         }
+
         // APP执行校准命令
         else if (data[6] == 0xFD) {
             magnetometer_enter_cal();
@@ -1273,6 +1350,13 @@ void fromBleDataHandle(u8 *data, u16 len)
                         systime.tm_min, systime.tm_sec);
         }
     }
+#if (HARDWARE_VER == 0x0B || HARDWARE_VER == 0x0A)
+    else if (strstr((const char *)data, "hkt") && data[5] == 1) { // 更新固件
+        FLASH_Write_Update_Flag();
+        mDelay(100);
+        NVIC_SystemReset(); // 复位
+    } 
+#endif
     // else {
     //     BLE_SendCMD(data);
     // }

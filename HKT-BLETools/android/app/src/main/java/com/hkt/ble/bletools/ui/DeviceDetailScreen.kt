@@ -227,18 +227,19 @@ fun DeviceDetailScreen(
                 deviceName = headIdentity,
                 nameSizeSp = 17f,
                 meta = metaText(session, snapshot, zh),
-                // 蓝牙调试模式隐藏入口（2026-11-15）：固件 meta 连点 10 次进入；硬件版本 ≥ 0x3C(60)
-                // 才放行（0xA2 仅 ≥60.X 固件实现，旧固件误进只会一直无 ACK）
+                // 蓝牙调试模式隐藏入口（2026-11-15）：固件 meta 连点 10 次进入；
+                // 2026-12-02 用户裁决：不限硬件版本，仅软件版本 > 30 放行（0xA2 首发于 V11.31/SW31，
+                // SW=30 的 V11.30 无此协议，误进只会一直无 ACK）
                 onMetaTap = {
                     val now = System.currentTimeMillis()
                     metaTaps = if (now - lastMetaTapAt > 2_000) 1 else metaTaps + 1
                     lastMetaTapAt = now
                     if (metaTaps >= 10) {
                         metaTaps = 0
-                        if (snapshot.hardwareVersion >= 0x3C) {
+                        if (snapshot.softwareVersion > 30) {
                             showBleDebug = true
                         } else {
-                            notice = if (zh) "需要固件 ≥ 60.X" else "Requires firmware ≥ 60.X"
+                            notice = if (zh) "需要软件版本 > 30（V11.31+）" else "Requires software version > 30 (V11.31+)"
                         }
                     }
                 },
@@ -251,7 +252,9 @@ fun DeviceDetailScreen(
                 actions = buildList {
                     add { SessionButton(if (zh) "返回" else "Back") { onBack() } }
                     add { SessionButton(if (zh) "首页" else "Home") { onBack() } }
-                    if (session.family != DeviceFamily.DC200_FAMILY) {
+                    // 地磁/UDS100 升级入口已合并进设备操作区的上下两张卡；头部按钮只留给
+                    // 未做入口合并的其他产品线（SVC 等，继续走旧 OTA 通道）
+                    if (session.family != DeviceFamily.DC200_FAMILY && session.family != DeviceFamily.UDS100) {
                         add { SessionButton(if (zh) "固件升级" else "Firmware Update") { showOta = true } }
                     }
                     add { SessionButton(if (zh) "断开连接" else "Disconnect", danger = true) { confirmDisconnect = true } }
@@ -354,37 +357,38 @@ fun DeviceDetailScreen(
                                 scope.launch { session.sendTimeSync() }
                             }
                         }
-                        if (session.family == DeviceFamily.DC200_FAMILY) {
-                            // 升级入口合并为上下两卡：上=新升级协议（差分/全量，设备拉包），下=旧
-                            // 引导层通道。新方案判据 = 硬件版本 ≥ 0x3C（=60 十进制，固件 config.h
-                            // HARDWARE_VER 0x3C，2026-11 用户裁决）：低硬件版本设备不回 0xFE 应答
-                            // 走旧通道；0x3C+ 固件停用旧通道。版本未知（0）两卡都放开，避免误伤
-                            // 尚未读到版本信息的连接。
+                        if (session.family == DeviceFamily.DC200_FAMILY || session.family == DeviceFamily.UDS100) {
+                            // 升级入口上下两卡（2026-12-02 用户裁决·措辞去新旧之分：对客户只是两种
+                            // 升级方式，不体现协议代际）：上=差分/全量（设备拉包），下=完整镜像兼容
+                            // 通道。差分通道判据 = 硬件版本阈值按产品线（DC200 ≥ 0x3C=60、
+                            // UDS100 ≥ 0x41=65）：低版本设备不回 0xFE 应答走兼容通道；阈值以上固件
+                            // 停用兼容通道。版本未知（0）两卡都放开，避免误伤尚未读到版本信息的连接。
+                            val newHwMin = if (session.family == DeviceFamily.UDS100) 0x41 else 0x3C
                             val devHw = snapshot.hardwareVersion
                             val verKnown = devHw > 0
-                            val newReady = !verKnown || devHw >= 0x3C
-                            val legacyReady = !verKnown || devHw < 0x3C
+                            val newReady = !verKnown || devHw >= newHwMin
+                            val legacyReady = !verKnown || devHw < newHwMin
+                            val minVer = "$newHwMin.X"
                             OpCard(
                                 badge = "FW",
                                 badgeKind = BadgeKind.OK,
-                                title = if (zh) "固件升级（差分/全量）" else "Firmware Update (Diff/Full)",
+                                title = if (zh) "固件升级" else "Firmware Update",
                                 desc = if (newReady) {
-                                    if (zh) "新升级协议 · 需版本 ≥ 60.X" else "New protocol · version ≥ 60.X"
+                                    if (zh) "差分/全量 · 需版本 ≥ $minVer" else "Diff/full image · version ≥ $minVer"
                                 } else {
-                                    if (zh) "当前 v${snapshot.hardwareVersion}.${snapshot.softwareVersion} 需版本 ≥ 60.X · 请用下方旧通道"
-                                    else "Current v${snapshot.hardwareVersion}.${snapshot.softwareVersion} needs ≥ 60.X — use the legacy entry below"
+                                    if (zh) "当前 v${snapshot.hardwareVersion}.${snapshot.softwareVersion} 需版本 ≥ $minVer · 请用下方兼容通道"
+                                    else "Current v${snapshot.hardwareVersion}.${snapshot.softwareVersion} needs ≥ $minVer — use the compatibility entry below"
                                 },
                                 disabled = !newReady,
                             ) { showUpgrade = true }
                             OpCard(
                                 badge = "FW",
                                 badgeKind = BadgeKind.INFO,
-                                title = if (zh) "固件升级（旧版）" else "Firmware Update (Legacy)",
+                                title = if (zh) "固件升级（兼容模式）" else "Firmware Update (Compatibility)",
                                 desc = if (legacyReady) {
-                                    if (zh) "旧升级协议 · 引导层回环" else "Legacy protocol · boot-loop"
+                                    if (zh) "完整镜像" else "Full image"
                                 } else {
-                                    if (zh) "本机固件已停用旧通道 · 请用上方新方式"
-                                    else "Retired on this firmware — use the new entry above"
+                                    if (zh) "本机请使用上方升级方式" else "Use the entry above on this firmware"
                                 },
                                 disabled = !legacyReady,
                             ) { showOta = true }

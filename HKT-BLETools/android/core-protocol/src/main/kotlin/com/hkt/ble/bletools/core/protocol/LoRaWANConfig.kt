@@ -49,19 +49,22 @@ data class LoRaWANRegion(
 )
 
 object LoRaWANRegions {
+    // DR 范围/默认 = 2026-11-21 模组实测表：CN470 DR0-7 默认3 / RU864·IN865·EU868·AS923 DR0-7 默认5 /
+    // US915 DR0-4 默认3 / AU915 DR0-6 默认5 / KR920 DR0-5 默认5
     val all: List<LoRaWANRegion> = listOf(
-        LoRaWANRegion(6, "CN470", 6, 3, 3, 505_300_000L, 7, 72, 0x00FF, 470_000_000L, 510_000_000L),
-        LoRaWANRegion(7, "CN470B", 6, 3, 3, 505_300_000L, 7, 72, 0x00FF, 470_000_000L, 510_000_000L),
-        LoRaWANRegion(84, "RU864", 6, 5, 0, 869_100_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(85, "IN865", 5, 5, 0, 866_550_000L, 10, 8, 0x0007, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(86, "EU868", 6, 5, 0, 869_525_000L, 7, 8, 0x0007, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(90, "US915", 4, 3, 8, 923_300_000L, 14, 64, 0x00FF, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(91, "AU915", 6, 4, 8, 923_300_000L, 14, 64, 0x00FF, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(6, "CN470", 7, 3, 3, 505_300_000L, 7, 72, 0x00FF, 470_000_000L, 510_000_000L),
+        LoRaWANRegion(7, "CN470B", 7, 3, 3, 505_300_000L, 7, 72, 0x00FF, 470_000_000L, 510_000_000L),
+        LoRaWANRegion(84, "RU864", 7, 5, 0, 869_100_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(85, "IN865", 7, 5, 0, 866_550_000L, 10, 8, 0x0007, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(86, "EU868", 7, 5, 0, 869_525_000L, 7, 8, 0x0007, 860_000_000L, 930_000_000L),
+        // US915/AU915 默认子带1（ch8-15）：u16 bit8-15 置位=0xFF00，显示为 00FF（chmask[1]=FF 在右字节）
+        LoRaWANRegion(90, "US915", 4, 3, 8, 923_300_000L, 14, 64, 0xFF00, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(91, "AU915", 6, 5, 8, 923_300_000L, 14, 64, 0xFF00, 860_000_000L, 930_000_000L),
         LoRaWANRegion(92, "KR920", 5, 5, 0, 921_900_000L, 7, 8, 0x0007, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(93, "AS923-1", 6, 5, 2, 923_200_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(94, "AS923-2", 6, 5, 2, 921_400_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(95, "AS923-3", 6, 5, 2, 916_600_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
-        LoRaWANRegion(96, "AS923-4", 6, 5, 2, 917_300_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(93, "AS923-1", 7, 5, 2, 923_200_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(94, "AS923-2", 7, 5, 2, 921_400_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(95, "AS923-3", 7, 5, 2, 916_600_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
+        LoRaWANRegion(96, "AS923-4", 7, 5, 2, 917_300_000L, 7, 8, 0x0003, 860_000_000L, 930_000_000L),
     )
 
     fun lookup(band: Int): LoRaWANRegion? = all.firstOrNull { it.band == band }
@@ -70,18 +73,16 @@ object LoRaWANRegions {
 /**
  * 功率索引 → dBm 映射（UI 直显 dBm 用；协议仍传输区域相对索引，换算只发生在展示层）。
  *
- * 真源 = 固件 LoRaWANRegionTable 注释。等差区域按「最大值 - 2*index」展开；IN865 前 5 档
- * 同为 22dBm 为显式逐值表；US915/AU915 固件注释 "22..2 dBm, 15 steps" 与等差自相矛盾
- * （22-2*14=-6），按 LoRaWAN RP002 标准 TXPower 表 30..2 步进 2 推定——**待真机核对**
- * （若模组实为 22..2 共 11 档 + 4 档低位，仅改本表即可）。
+ * 真源 = 2026-11-21 模组实测表（用户提供，与固件 LoRaWANRegionTable 注释一致）。等差区域按
+ * 「最大值 - 2*index」展开；IN865 与 US915/AU915 前 5 档同为 22dBm，为显式逐值表。
  */
 object LoRaWANPowerTable {
     private val linear: Map<Int, List<Int>> = buildMap {
         put(6, (0..7).map { 17 - 2 * it })                          // CN470 17..3
         put(7, (0..7).map { 17 - 2 * it })                          // CN470B 同 CN470
         put(85, listOf(22, 22, 22, 22, 22, 20, 18, 16, 14, 12, 10)) // IN865 显式表
-        put(90, (0..14).map { 30 - 2 * it })                        // US915 30..2（推定）
-        put(91, (0..14).map { 30 - 2 * it })                        // AU915 同 US915
+        put(90, listOf(22, 22, 22, 22, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2)) // US915 实测
+        put(91, listOf(22, 22, 22, 22, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2)) // AU915 同 US915
         put(92, (0..7).map { 14 - 2 * it })                         // KR920 14..0
     }
 
@@ -251,6 +252,17 @@ object LoRaWANFrame {
     /** 0xA2 BLE 调试模式（17B 定长帧，仅蓝牙）：设备类型 0=地磁 / 调试开关 / 连接允许睡眠 / 预留 7B。 */
     fun bleDebugFrame(seq: Int, debugOn: Boolean, sleepOn: Boolean): ByteArray =
         frame(seq, 0xA2, byteArrayOf(0, if (debugOn) 1 else 0, if (sleepOn) 1 else 0, 0, 0, 0, 0, 0, 0, 0))
+
+    /** 0x62 磁力计每轴检测阈值（值即阈值）：查询 data=0x01（8B）；写入 data=X/Y/Z 各
+     *  u16 大端 counts（13B，500=出厂默认），固件直赋阈值并回 0xFF ACK。 */
+    fun magSensitivityQueryFrame(seq: Int): ByteArray = frame(seq, 0x62, byteArrayOf(0x01))
+    fun magSensitivityWriteFrame(seq: Int, thX: Int, thY: Int, thZ: Int): ByteArray {
+        val data = ByteArray(6)
+        data[0] = ((thX.coerceIn(1, 65535)) shr 8).toByte(); data[1] = (thX.coerceIn(1, 65535) and 0xFF).toByte()
+        data[2] = ((thY.coerceIn(1, 65535)) shr 8).toByte(); data[3] = (thY.coerceIn(1, 65535) and 0xFF).toByte()
+        data[4] = ((thZ.coerceIn(1, 65535)) shr 8).toByte(); data[5] = (thZ.coerceIn(1, 65535) and 0xFF).toByte()
+        return frame(seq, 0x62, data)
+    }
     fun configFrame(seq: Int, cfg: LoRaWANConfig): ByteArray =
         frame(seq, LoRaWANMsgType.CONFIG, cfg.encode())
 

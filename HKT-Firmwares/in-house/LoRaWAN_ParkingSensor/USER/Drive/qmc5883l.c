@@ -12,6 +12,11 @@
 
 struct qmc5883l qmc5883l_t;
 
+/* ---- 0x62 磁力计每轴检测阈值（BLE 寄存器，2026-11-27；值即阈值 2026-11-30 用户裁决）----
+ * threshold 结构体即最终裁决线：0x62 写入直赋（u16 counts，宏 500 兜底），校准/出厂重置
+ * 落宏 500，其余任何逻辑不再改动阈值。噪声抑制走输入侧：EMA 平滑 + 连续 2 次超阈去抖
+ * + 慢速基线漂移追踪（offset 侧）；ema_noise 仅作监控与噪声偏高告警，不参与阈值。 */
+
 const char _bearings[16][3] = {
     {' ', ' ', 'N'}, {'N', 'N', 'E'}, {' ', 'N', 'E'}, {'E', 'N', 'E'}, {' ', ' ', 'E'}, {'E', 'S', 'E'}, {' ', 'S', 'E'}, {'S', 'S', 'E'},
     {' ', ' ', 'S'}, {'S', 'S', 'W'}, {' ', 'S', 'W'}, {'W', 'S', 'W'}, {' ', ' ', 'W'}, {'W', 'N', 'W'}, {' ', 'N', 'W'}, {'N', 'N', 'W'},
@@ -238,9 +243,7 @@ void magnetometer_calibration(void)
     qmc5883l_t.ema_initialized = 0;
     qmc5883l_t.ema_noise = 0;
 
-    qmc5883l_t.threshold.x = MAGNETOMETER_THRESHOLD_X;
-    qmc5883l_t.threshold.y = MAGNETOMETER_THRESHOLD_Y;
-    qmc5883l_t.threshold.z = MAGNETOMETER_THRESHOLD_Z;
+    /* 校准完成：仅更新 offset/EMA 状态，阈值（0x62 用户配置）保持不变 */
     FLASH_Write_Mag_Param();
     FLASH_Write_Mag_Param_Back(); // 写入备份区域
 
@@ -316,29 +319,33 @@ static u8 magnetometer_eval_axis_act(axis_info_t *raw)
 {
     u8 axis_act = 0;
     u32 total_diff = 0;
+    u32 axis_th_sum;
 
     if (device_t.park_state == 0 || device_t.park_state == 0xFF) {
         total_diff += abs(qmc5883l_t.offset.x - raw->x);
         total_diff += abs(qmc5883l_t.offset.y - raw->y);
         total_diff += abs(qmc5883l_t.offset.z - raw->z);
 
-        if (total_diff >= (qmc5883l_t.threshold.x + qmc5883l_t.threshold.y + qmc5883l_t.threshold.z) * 0.85) {
+        /* 阈值 = 0x62 配置值（宏 500 兜底），直接比较不缩放 */
+        axis_th_sum = (u32)(qmc5883l_t.threshold.x + qmc5883l_t.threshold.y + qmc5883l_t.threshold.z);
+
+        if (total_diff >= axis_th_sum * 0.85) {
             axis_act++;
         }
 
         if (abs(qmc5883l_t.offset.x - raw->x) >= qmc5883l_t.threshold.x) {
             axis_act++;
-            if (abs(qmc5883l_t.offset.x - raw->x) >= qmc5883l_t.threshold.x + qmc5883l_t.threshold.y + qmc5883l_t.threshold.z)
+            if (abs(qmc5883l_t.offset.x - raw->x) >= axis_th_sum)
                 axis_act++;
         }
         if (abs(qmc5883l_t.offset.y - raw->y) >= qmc5883l_t.threshold.y) {
             axis_act++;
-            if (abs(qmc5883l_t.offset.y - raw->y) >= qmc5883l_t.threshold.x + qmc5883l_t.threshold.y + qmc5883l_t.threshold.z)
+            if (abs(qmc5883l_t.offset.y - raw->y) >= axis_th_sum)
                 axis_act++;
         }
         if (abs(qmc5883l_t.offset.z - raw->z) >= qmc5883l_t.threshold.z) {
             axis_act++;
-            if (abs(qmc5883l_t.offset.z - raw->z) >= qmc5883l_t.threshold.x + qmc5883l_t.threshold.y + qmc5883l_t.threshold.z)
+            if (abs(qmc5883l_t.offset.z - raw->z) >= axis_th_sum)
                 axis_act++;
         }
     } else if (device_t.park_state == 1 || qmc5883l_t.is_changed == 1) {
@@ -397,9 +404,11 @@ bool magnetometer_is_actived(void)
 
 #if 1
 /**
- * @brief  磁力计计算 (EMA + 自适应阈值)
+ * @brief  磁力计计算 (EMA 滤波 + 固定阈值)
  *         用指数移动平均替代10样本截尾平均，响应更快且节省RAM
- *         根据实时噪声水平自适应调整检测阈值
+ *         阈值 = 0x62 每轴配置值（宏 500 兜底），固定不随噪声浮动；
+ *         噪声应对 = EMA 平滑 + is_actived 连续2次去抖 + 基线漂移追踪（offset 侧），
+ *         ema_noise 仅监控/告警
  * @param
  * @retval
  */
@@ -409,7 +418,6 @@ void magnetometer_calculate(void)
     u8 bearing;
     float azimuth;
     axis_info_t raw;
-    u16 new_threshold;
 
     if (qmc5883l_t.is_calibration == 0)
         return;
@@ -441,24 +449,23 @@ void magnetometer_calculate(void)
     qmc5883l_t.xyz.y = qmc5883l_t.xyz.y + (raw.y - qmc5883l_t.xyz.y) * MAG_EMA_ALPHA_NUM / MAG_EMA_ALPHA_DEN;
     qmc5883l_t.xyz.z = qmc5883l_t.xyz.z + (raw.z - qmc5883l_t.xyz.z) * MAG_EMA_ALPHA_NUM / MAG_EMA_ALPHA_DEN;
 
-    /* 噪声追踪: noise = noise*0.95 + |raw-ema|*0.05 */
+    /* 噪声追踪: noise = noise*0.95 + |raw-ema|*0.05（仅监控：调试流显示 + 噪声偏高告警，
+     * 不再参与阈值——阈值=0x62 配置值/宏 500 兜底，2026-11-30 用户裁决） */
     {
+				static u8 noise_warn_hold; /* 告警节流：~每10轮(400ms)最多一条，随下方 info_cnt 周期 */
         u16 instant_noise = (abs(raw.x - qmc5883l_t.xyz.x)
                            + abs(raw.y - qmc5883l_t.xyz.y)
                            + abs(raw.z - qmc5883l_t.xyz.z)) / 3;
         qmc5883l_t.ema_noise = (qmc5883l_t.ema_noise * 95 + instant_noise * 5) / 100;
+        if (qmc5883l_t.ema_noise * 3 > qmc5883l_t.threshold.x) {
+            if (!noise_warn_hold) {
+                DEBUG_TRACE(WARN_TAG, "Mag Noise High %d > thr/3", qmc5883l_t.ema_noise);
+                noise_warn_hold = 1;
+            }
+        } else {
+            noise_warn_hold = 0;
+        }
     }
-
-    /* 自适应阈值: max(200, min(noise*4, 2000))，平滑过渡 */
-    new_threshold = qmc5883l_t.ema_noise * MAG_ADAPTIVE_MULTIPLIER;
-    if (new_threshold < MAG_BASE_THRESHOLD)
-        new_threshold = MAG_BASE_THRESHOLD;
-    if (new_threshold > MAG_THRESHOLD_CAP)
-        new_threshold = MAG_THRESHOLD_CAP;
-
-    qmc5883l_t.threshold.x = (qmc5883l_t.threshold.x * 7 + new_threshold) / 8;
-    qmc5883l_t.threshold.y = qmc5883l_t.threshold.x;
-    qmc5883l_t.threshold.z = qmc5883l_t.threshold.x;
 
     qmc5883l_t.azimuth = magnetometer_get_azimuth(qmc5883l_t.xyz.y, qmc5883l_t.xyz.x);
     bearing = magnetometer_get_bearing(qmc5883l_t.azimuth);

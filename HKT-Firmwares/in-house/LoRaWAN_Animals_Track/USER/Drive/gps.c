@@ -5,6 +5,7 @@
 #include "uart.h"
 #include "gpio.h"
 #include "control_center.h"
+#include "communicate.h"
 #include "math.h"
 #include <ctype.h> /* for isdigit() */
 #include "time.h"
@@ -25,6 +26,7 @@ static struct
 	double lon;  /* converged longitude, degrees */
 	u8 have;     /* anchor point established */
 	u8 valid;    /* converged point is reportable */
+	u8 warmup;   /* fixes dropped right after (re)acquisition */
 	u16 accept;  /* fixes merged into converged point */
 	u8 reject;   /* consecutive fixes rejected as drift */
 } gps_conv;
@@ -47,6 +49,17 @@ static void gps_converge_reset(void)
 static void gps_converge_feed(double lat, double lon)
 {
 	double d;
+	double gate;
+
+	/* drop the first fixes right after (re)acquisition: they are the
+	 * noisiest ones (few satellites, worst HDOP) */
+	if (gps_conv.warmup < GPS_CONV_WARMUP_FIXES)
+	{
+		gps_conv.warmup++;
+		DEBUG_TRACE(LOG_TAG, "Gps Conv: warmup drop #%d lat=%.6f lon=%.6f",
+					gps_conv.warmup, lat, lon);
+		return;
+	}
 
 	if (!gps_conv.have)
 	{
@@ -61,8 +74,14 @@ static void gps_converge_feed(double lat, double lon)
 		return;
 	}
 
+	/* tighten the drift gate while stationary: true position cannot move,
+	 * so a tighter gate suppresses slow correlated wander */
+	gate = (gps_l76k.speed < GPS_STATIONARY_SPEED_MPS)
+			   ? GPS_DRIFT_THRESHOLD_STAY_M
+			   : GPS_DRIFT_THRESHOLD_M;
+
 	d = gps_distance_m(gps_conv.lat, gps_conv.lon, lat, lon);
-	if (d <= GPS_DRIFT_THRESHOLD_M)
+	if (d <= gate)
 	{
 		/* within drift gate: merge into converged point (running average) */
 		gps_conv.accept++;
@@ -71,15 +90,15 @@ static void gps_converge_feed(double lat, double lon)
 		gps_conv.reject = 0;
 		if (gps_conv.accept >= GPS_CONV_MIN_ACCEPT)
 			gps_conv.valid = 1;
-		DEBUG_TRACE(LOG_TAG, "Gps Conv: accept #%d d=%.1fm lat=%.6f lon=%.6f",
-					gps_conv.accept, d, gps_conv.lat, gps_conv.lon);
+		DEBUG_TRACE(LOG_TAG, "Gps Conv: accept #%d d=%.1fm gate=%.0fm lat=%.6f lon=%.6f",
+					gps_conv.accept, d, gate, gps_conv.lat, gps_conv.lon);
 	}
 	else
 	{
 		/* drift too large: reject and keep converging on the current point */
 		gps_conv.reject++;
-		DEBUG_TRACE(LOG_TAG, "Gps Conv: reject #%d d=%.1fm lat=%.6f lon=%.6f",
-					gps_conv.reject, d, lat, lon);
+		DEBUG_TRACE(LOG_TAG, "Gps Conv: reject #%d d=%.1fm gate=%.0fm lat=%.6f lon=%.6f",
+					gps_conv.reject, d, gate, lat, lon);
 		if (gps_conv.reject >= GPS_CONV_MAX_REJECT)
 		{
 			/* convergence failed N times in a row: adopt latest fix as new anchor */
@@ -424,6 +443,12 @@ static u8 processRMC(char *field[], struct gps_fix_t *session)
 		// }
 		/* else, no point to the time only case, no regressions with that */
 
+		/* parse speed first: the convergence filter uses it for the
+		 * stationary drift gate and needs the current sentence's value */
+		if ('\0' != field[7][0])
+		{
+			session->speed = atof(field[7]) * KNOTS_TO_MPS;
+		}
 		if (0 == do_lat_lon(&field[3], session))
 		{
 			/* we have at least a 2D fix */
@@ -436,10 +461,6 @@ static u8 processRMC(char *field[], struct gps_fix_t *session)
 		else
 		{
 			session->mode = MODE_NO_FIX;
-		}
-		if ('\0' != field[7][0])
-		{
-			session->speed = atof(field[7]) * KNOTS_TO_MPS;
 		}
 		if ('\0' != field[8][0])
 		{
@@ -533,7 +554,6 @@ void Gps_Handler(void)
 			GPIO_GPS_PWR_CTRL_L;
 			// gps_stamp = Timestamp + device_t.gpsLocateInterval * 60;
 			DEBUG_TRACE(LOG_TAG, "Close Gps Mode Power, Next Read Timestamp: %d, Now Timestamp: %d", gps_stamp, Timestamp);
-			device_t.syncDeviceState = 1;
 			if (gps_conv.valid) // 上报收敛后的定位点，单个点不再直接生效
 			{
 				if (gps_conv.lon >= 0)
@@ -550,6 +570,15 @@ void Gps_Handler(void)
 			{
 				device_t.sensor_t.latitude = 0;
 				device_t.sensor_t.longitude = 0;
+			}
+			if (GpsBatch_ModeEnabled()) // 模式2：定位点入批次缓存，攒满GPS_BATCH_RECORDS条才上报（失败点0,0占位）
+			{
+				if (GpsBatch_PushRecord(device_t.sensor_t.latitude, device_t.sensor_t.longitude))
+					device_t.syncDeviceState = 1;
+			}
+			else
+			{
+				device_t.syncDeviceState = 1;
 			}
 		}
 	}

@@ -67,6 +67,17 @@
              autoStoreLocales：该机制与 ComposeActivity（非 AppCompatActivity）组合会在
              进程重启后的 onCreate 触发 SavedStateRegistry 双重恢复 → 必崩（真机 FD 实证） -->
 
+        <!-- 蓝牙调试日志文件分享（BleDebugScreen，external-files/ble_debug/，2026-12-02） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- v3.21 旧 UI（V6.0.0b1 起退居二线：类保留可回退，入口经 adb 全限定名可达） -->
         <activity
             android:name=".MainActivity"

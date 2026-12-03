@@ -10,6 +10,7 @@
 #include "systick.h"
 #include "tim.h"
 #include "uart.h"
+#include "ble_upgrade.h" // 升级会话睡眠豁免（自地磁移植）
 
 #include "LoRaWAN_APPLY.h"
 #include "communicate.h"
@@ -53,6 +54,8 @@ void Led_Blink_Process(void)
  */
 void systemLowPowerMode_Config(void)
 {
+    if (upg_ble_active()) // 升级会话期间不进睡眠（BLE/外部flash必须保持可用，自地磁移植）
+        return;
     if (device_t.ble_connected)
         return;
     // 5分钟未睡眠强制重启

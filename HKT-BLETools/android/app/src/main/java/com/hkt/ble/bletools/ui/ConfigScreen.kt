@@ -64,8 +64,10 @@ import com.hkt.ble.bletools.designsystem.clickableBox
 import com.hkt.ble.bletools.designsystem.hkt
 import com.hkt.ble.bletools.model.LanguageStore
 import com.hkt.ble.bletools.model.LogStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 参数配置页（P_config）—— 1:1 克隆冻结原型（规格卡 docs/ios/design/ui-spec/P-config.md）。
@@ -107,6 +109,12 @@ fun ConfigScreen(session: DeviceSession, onBack: () -> Unit) {
     var batteryPct by remember { mutableStateOf("100") }
     var showBatteryConfirm by remember { mutableStateOf(false) }
     var batteryBusy by remember { mutableStateOf(false) }
+    // 0x62 磁力计每轴检测阈值（DC200 家族专属，2026-11-30）：X/Y/Z 各 50–2000 counts，默认 500，进页查询回填
+    var magCoefX by remember { mutableStateOf("500") }
+    var magCoefY by remember { mutableStateOf("500") }
+    var magCoefZ by remember { mutableStateOf("500") }
+    var showMagConfirm by remember { mutableStateOf(false) }
+    var magBusy by remember { mutableStateOf(false) }
 
     val isUDS = session.family == DeviceFamily.UDS100
     val isSVC = session.family == DeviceFamily.SVC100
@@ -115,6 +123,29 @@ fun ConfigScreen(session: DeviceSession, onBack: () -> Unit) {
     androidx.compose.runtime.DisposableEffect(Unit) {
         session.setPollingSuspended(true)
         onDispose { session.setPollingSuspended(false) }
+    }
+    // 0x62 磁力计阈值查询回填（DC200 专属）：13B 应答帧经 rawFrameHandler 旁路，超时保持默认显示
+    if (session.family == DeviceFamily.DC200_FAMILY) {
+        LaunchedEffect(Unit) {
+            val deferred = CompletableDeferred<ByteArray>()
+            session.rawFrameHandler = { frame -> deferred.complete(frame); true }
+            try {
+                session.sendRaw(LoRaWANFrame.magSensitivityQueryFrame(0))
+                withTimeoutOrNull(2_000) { deferred.await() }?.let { frame ->
+                    val sum = (0 until 12).sumOf { frame[it].toInt() and 0xFF } and 0xFF
+                    val tx = ((frame[6].toInt() and 0xFF) shl 8) or (frame[7].toInt() and 0xFF)
+                    val ty = ((frame[8].toInt() and 0xFF) shl 8) or (frame[9].toInt() and 0xFF)
+                    val tz = ((frame[10].toInt() and 0xFF) shl 8) or (frame[11].toInt() and 0xFF)
+                    if (sum == (frame[12].toInt() and 0xFF) && tx in 1..65535 && ty in 1..65535 && tz in 1..65535) {
+                        magCoefX = tx.toString()
+                        magCoefY = ty.toString()
+                        magCoefZ = tz.toString()
+                    }
+                }
+            } finally {
+                session.rawFrameHandler = null
+            }
+        }
     }
     // 草稿初值 = 轮询快照（cfgInit），初始化一次
     LaunchedEffect(Unit) {
@@ -316,6 +347,53 @@ fun ConfigScreen(session: DeviceSession, onBack: () -> Unit) {
                             Text("✕ $it", style = hkt(12f), color = c.err, modifier = Modifier.padding(top = 8.dp))
                         }
                     }
+                    // 磁力计每轴检测阈值独立栏（0x62，2026-11-30）：值即阈值，值越大越不灵敏
+                    Spacer(Modifier.height(12.dp))
+                    ConfigSection(title = if (zh) "磁力计检测阈值" else "Mag Threshold") {
+                        ConfigInputRow(
+                            label = if (zh) "X 轴检测阈值" else "X Threshold",
+                            text = magCoefX,
+                            onTextChange = { magCoefX = it.filter { ch -> ch.isDigit() }.take(5) },
+                            unit = "X·200-10000",
+                        )
+                        ConfigInputRow(
+                            label = if (zh) "Y 轴检测阈值" else "Y Threshold",
+                            text = magCoefY,
+                            onTextChange = { magCoefY = it.filter { ch -> ch.isDigit() }.take(5) },
+                            unit = "Y·200-10000",
+                        )
+                        ConfigInputRow(
+                            label = if (zh) "Z 轴检测阈值" else "Z Threshold",
+                            text = magCoefZ,
+                            onTextChange = { magCoefZ = it.filter { ch -> ch.isDigit() }.take(5) },
+                            unit = "Z·200-10000",
+                        )
+                        Box(Modifier.padding(top = 9.dp)) {
+                            DialogButton(
+                                title = when {
+                                    magBusy -> if (zh) "下发中…" else "Sending…"
+                                    else -> if (zh) "下发阈值" else "Apply"
+                                },
+                                kind = DialogButtonKind.PRIMARY,
+                            ) {
+                                if (magBusy) return@DialogButton
+                                val cx = magCoefX.trim().toIntOrNull()
+                                val cy = magCoefY.trim().toIntOrNull()
+                                val cz = magCoefZ.trim().toIntOrNull()
+                                if (cx == null || cy == null || cz == null ||
+                                    cx < 200 || cx > 10000 || cy < 200 || cy > 10000 || cz < 200 || cz > 10000
+                                ) {
+                                    errors = errors + ("mag" to (if (zh) "超出范围 200–10000" else "out of range 200–10000"))
+                                } else {
+                                    errors = errors - "mag"
+                                    showMagConfirm = true
+                                }
+                            }
+                        }
+                        errors["mag"]?.let {
+                            Text("✕ $it", style = hkt(12f), color = c.err, modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
                 }
             }
         }
@@ -384,6 +462,46 @@ fun ConfigScreen(session: DeviceSession, onBack: () -> Unit) {
                             LogStore.info(
                                 if (acked) (if (zh) "0x8E ACK（校准完成）" else "0x8E ACK (calibrated)")
                                 else (if (zh) "0x8E 等待确认超时（无 ACK）" else "0x8E ACK timeout"),
+                            )
+                        }
+                    },
+                ),
+            )
+        }
+    }
+    if (showMagConfirm) {
+        val cx = magCoefX.trim().toIntOrNull() ?: 500
+        val cy = magCoefY.trim().toIntOrNull() ?: 500
+        val cz = magCoefZ.trim().toIntOrNull() ?: 500
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))
+                .clickableBox { if (!magBusy) showMagConfirm = false },
+            contentAlignment = Alignment.Center,
+        ) {
+            HktDialogCard(
+                title = if (zh) "设置各轴检测阈值 X$cx / Y$cy / Z$cz？" else "Set thresholds X$cx / Y$cy / Z$cz?",
+                message = androidx.compose.ui.text.AnnotatedString(
+                    if (zh) "各轴磁力计检测阈值将直接设为所填 counts（值越大越不灵敏），立即生效并保存。"
+                    else "Per-axis detection thresholds are set to these counts (larger = less sensitive). Applies immediately and persists."
+                ),
+                buttons = listOf(
+                    Triple(if (zh) "取消" else "Cancel", DialogButtonKind.SECONDARY) {
+                        if (!magBusy) showMagConfirm = false
+                    },
+                    Triple(if (zh) "确认下发" else "Apply", DialogButtonKind.PRIMARY) {
+                        showMagConfirm = false
+                        scope.launch {
+                            magBusy = true
+                            LogStore.info(
+                                if (zh) "0x62 磁力计阈值 X$cx Y$cy Z$cz → ${session.deviceName}"
+                                else "0x62 mag threshold X$cx Y$cy Z$cz → ${session.deviceName}",
+                            )
+                            val acked = session.sendRawAwaitingAck(LoRaWANFrame.magSensitivityWriteFrame(1, cx, cy, cz))
+                            magBusy = false
+                            banner = if (acked) BannerKind.OK else BannerKind.FAIL
+                            LogStore.info(
+                                if (acked) (if (zh) "0x62 ACK（阈值已生效）" else "0x62 ACK (applied)")
+                                else (if (zh) "0x62 等待确认超时（无 ACK）" else "0x62 ACK timeout"),
                             )
                         }
                     },

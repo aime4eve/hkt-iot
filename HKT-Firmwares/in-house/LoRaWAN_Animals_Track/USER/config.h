@@ -71,13 +71,13 @@
 #define FUNC_LoRaWAN_CN470_8 0 // 通道8-15
 #define FUNC_LoRaWAN_CN470A 0  // 通道25-32
 #define FUNC_LoRaWAN_IN865 0
-#define FUNC_LoRaWAN_EU868 1
+#define FUNC_LoRaWAN_EU868 0
 #define FUNC_LoRaWAN_US915 0
-#define FUNC_LoRaWAN_AU915 0
+#define FUNC_LoRaWAN_AU915 1
 #define FUNC_LoRaWAN_AS923_AS1 0
 #define FUNC_LoRaWAN_AS923_AS2 0
 #define FUNC_LoRaWAN_EU868_TO_US915 0
-#define FUNC_LoRaWAN_EU868_TO_AU915 0
+#define FUNC_LoRaWAN_EU868_TO_AU915 1
 
 #define LoRaWAN_DEFAULT_PORT 10
 #define LoRaWAN_DEFAULT_CLASS 0 // 0 – ClassA  2 – ClassC
@@ -86,9 +86,10 @@
 #define TRACK_ACC_ENABLE 1
 #define FUNC_THTB_ENABLE 0
 #define FUNC_TAMPER_ENABLE 0
+#define FUNC_GPS_BATCH_DEFAULT 0 // 1:固件默认运行模式为模式2(0x12 GPS批量上报) 0:默认模式0(固定周期上报)
 
 #define HARDWARE_VER 0x04
-#define SOFTWARE_VER 0x05
+#define SOFTWARE_VER 0x06
 
 // 全局类型定义
 typedef enum

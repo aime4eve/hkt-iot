@@ -34,20 +34,24 @@ struct LoRaWANLinkCfg lorawanCfg;
  * relative: the module maps it to its own dBm table for the active band. */
 static const struct LoRaWANRegionInfo LoRaWANRegionTable[] = {
     /* band dr_max dr_def rx2 pw_max ch_bits chmask rx2_freq freq_min freq_max name
+     * dr 范围/默认 = 2026-11-21 模组实测表：CN470 DR0-7默认3 / RU864·IN865·EU868·AS923 DR0-7默认5 /
+     * US915 DR0-4默认3 / AU915 DR0-6默认5 / KR920 DR0-5默认5。
+     * chmask u16 低字节=ch0-7（LoRaWAN_CfgSetDefaults 低字节进 chmask[0]）：CN470 默认 ch0-7=0x00FF、
+     * US915/AU915 默认子带1 ch8-15=0xFF00（2026-11-21 用户裁决）。
      * ch_bits = 位图内合法信道位数（协议'-'约定）：CN470全72位、US915/AU915上行64位、
      * 其余区域仅byte0共8位；越界位在0xA0写入时直接拒绝 */
-    {6, 6, 3, 3, 7, 72, 0x00FF, 505300000U, 470000000U, 510000000U, "CN470"},    /* CN470 same-freq */
-    {7, 6, 3, 3, 7, 72, 0x00FF, 505300000U, 470000000U, 510000000U, "CN470B"},   /* CN470 diff-freq */
-    {84, 6, 5, 0, 7, 8, 0x0003, 869100000U, 860000000U, 930000000U, "RU864"},   /* 16/14/12/10/8/6/4/2 dBm */
-    {85, 5, 5, 0, 10, 8, 0x0007, 866550000U, 860000000U, 930000000U, "IN865"},  /* 22..10 dBm, 11 steps */
-    {86, 6, 5, 0, 7, 8, 0x0007, 869525000U, 860000000U, 930000000U, "EU868"},   /* 16/14/12/10/8/6/4/2 dBm */
-    {90, 4, 3, 8, 14, 64, 0x00FF, 923300000U, 860000000U, 930000000U, "US915"}, /* 22..2 dBm, 15 steps */
-    {91, 6, 4, 8, 14, 64, 0x00FF, 923300000U, 860000000U, 930000000U, "AU915"}, /* 22..2 dBm, 15 steps */
+    {6, 7, 3, 3, 7, 72, 0x00FF, 505300000U, 470000000U, 510000000U, "CN470"},   /* CN470 same-freq */
+    {7, 7, 3, 3, 7, 72, 0x00FF, 505300000U, 470000000U, 510000000U, "CN470B"},  /* CN470 diff-freq */
+    {84, 7, 5, 0, 7, 8, 0x0003, 869100000U, 860000000U, 930000000U, "RU864"},   /* 16/14/12/10/8/6/4/2 dBm */
+    {85, 7, 5, 0, 10, 8, 0x0007, 866550000U, 860000000U, 930000000U, "IN865"},  /* 22/22/22/22/22/20..10 dBm */
+    {86, 7, 5, 0, 7, 8, 0x0007, 869525000U, 860000000U, 930000000U, "EU868"},   /* 16/14/12/10/8/6/4/2 dBm */
+    {90, 4, 3, 8, 14, 64, 0xFF00, 923300000U, 860000000U, 930000000U, "US915"}, /* 22×5,20..2 dBm, 15 steps */
+    {91, 6, 5, 8, 14, 64, 0xFF00, 923300000U, 860000000U, 930000000U, "AU915"}, /* 22×5,20..2 dBm, 15 steps */
     {92, 5, 5, 0, 7, 8, 0x0007, 921900000U, 860000000U, 930000000U, "KR920"},   /* 14/12/10/8/6/4/2/0 dBm */
-    {93, 6, 5, 2, 7, 8, 0x0003, 923200000U, 860000000U, 930000000U, "AS923-1"}, /* 16/14/12/10/8/6/4/2 dBm */
-    {94, 6, 5, 2, 7, 8, 0x0003, 921400000U, 860000000U, 930000000U, "AS923-2"},
-    {95, 6, 5, 2, 7, 8, 0x0003, 916600000U, 860000000U, 930000000U, "AS923-3"},
-    {96, 6, 5, 2, 7, 8, 0x0003, 917300000U, 860000000U, 930000000U, "AS923-4"},
+    {93, 7, 5, 2, 7, 8, 0x0003, 923200000U, 860000000U, 930000000U, "AS923-1"}, /* 16/14/12/10/8/6/4/2 dBm */
+    {94, 7, 5, 2, 7, 8, 0x0003, 921400000U, 860000000U, 930000000U, "AS923-2"},
+    {95, 7, 5, 2, 7, 8, 0x0003, 916600000U, 860000000U, 930000000U, "AS923-3"},
+    {96, 7, 5, 2, 7, 8, 0x0003, 917300000U, 860000000U, 930000000U, "AS923-4"},
 };
 
 const struct LoRaWANRegionInfo *LoRaWAN_RegionLookup(u8 band)
@@ -187,10 +191,10 @@ static void lorawan_custom_freq_apply(void) {}
 #endif
 
 #define MDK_YEAR ((((__DATE__[7] - '0') * 10 + __DATE__[8] - '0') * 10 + (__DATE__[9] - '0')) * 10 + (__DATE__[10] - '0'))
-#define MDK_DAY  ((__DATE__[4] == ' ' ? 0 : __DATE__[4] - '0') * 10 + (__DATE__[5] - '0'))
+#define MDK_DAY ((__DATE__[4] == ' ' ? 0 : __DATE__[4] - '0') * 10 + (__DATE__[5] - '0'))
 #define MDK_HOUR ((__TIME__[0] - '0') * 10 + __TIME__[1] - '0')
-#define MDK_MIN  ((__TIME__[3] - '0') * 10 + __TIME__[4] - '0')
-#define MDK_SEC  ((__TIME__[6] - '0') * 10 + __TIME__[7] - '0')
+#define MDK_MIN ((__TIME__[3] - '0') * 10 + __TIME__[4] - '0')
+#define MDK_SEC ((__TIME__[6] - '0') * 10 + __TIME__[7] - '0')
 
 // 从宏定义__DATE__中获取月份
 static u8 MDK_MONTH(void)
@@ -405,11 +409,11 @@ void LoRaWAN_Init(void)
     char sfre[12];
     char smode[6];
     setLoRaWANStatus(LoRaWAN_WAKE_STATUS); // 唤醒模块
-    setLoRaWANMode(LoRaWAN_CMD_MODE); // 配置进入命令模式
-    rstLoRaWANModule(); // 复位模组
+    setLoRaWANMode(LoRaWAN_CMD_MODE);      // 配置进入命令模式
+    rstLoRaWANModule();                    // 复位模组
     LoRa_DelayMs(20);
     AT_LoRaWAN_restFactory(); // 复位模块配置为缺省状态
-    AT_LoRaWAN_getDEVEUI(); // 获取地址码
+    AT_LoRaWAN_getDEVEUI();   // 获取地址码
     AT_LoRaWAN_getVer();
 
     memcpy(LoRaWAN.DevADDR, LoRaWAN.DevEUI + 4, 4);
@@ -422,6 +426,17 @@ void LoRaWAN_Init(void)
     memcpy(LoRaWAN.AppSKEY, appSKey, sizeof(LoRaWAN.AppSKEY));
     memcpy(LoRaWAN.NwkSKEY, nwkSKey, sizeof(LoRaWAN.NwkSKEY));
 #endif
+    // 用于重新初始化设备网络状态，会清除保存的网络上下文
+    // （已入网状态、上下行FCNT、上行速率、发送功率、RX1Delay、DR1Offset、Channel Mask、RX2速率、RX2频点等）
+    // 并恢复MAC参数为对应频段的默认
+    AT_LoRaWAN_setJOIN();   // 需要放在最开始执行
+
+    /* 区域模板：先切BAND，信道相关参数随后；标准固件不再手写FREQ表
+     * （定制固件见 LORAWAN_CUSTOM_FREQ_ENABLE） */
+    AT_LoRaWAN_setBAND(lorawanCfg.band);
+    /* 完整72位信道位图按0xA0输入原样透传（不截断为16位），宽掩码合法性由模组裁决 */
+    AT_LoRaWAN_setCHMASKBitmap(lorawanCfg.chmask);
+    lorawan_custom_freq_apply();
 
     /* 激活方式与密钥：0xA0配置运行时决定（默认OTAA） */
     if (lorawanCfg.activation) {
@@ -435,30 +450,25 @@ void LoRaWAN_Init(void)
         AT_LoRaWAN_setAPPKEY();
     }
 
-    /* 区域模板：先切BAND，信道相关参数随后；标准固件不再手写FREQ表
-     * （定制固件见 LORAWAN_CUSTOM_FREQ_ENABLE） */
-    AT_LoRaWAN_setBAND(lorawanCfg.band);
-    lorawan_custom_freq_apply();
-    AT_LoRaWAN_setRX2(lorawanCfg.rx2_dr, (int)lorawanCfg.rx2_freq);
-    /* 完整72位信道位图按0xA0输入原样透传（不截断为16位），宽掩码合法性由模组裁决 */
-    AT_LoRaWAN_setCHMASKBitmap(lorawanCfg.chmask);
     AT_LoRaWAN_setADR(lorawanCfg.adr);
     AT_LoRaWAN_setDataRate(lorawanCfg.dr);
+    AT_LoRaWAN_setRX2(lorawanCfg.rx2_dr, (int)lorawanCfg.rx2_freq);
     AT_LoRaWAN_setPower(lorawanCfg.power);
     AT_LoRaWAN_setConfirm(lorawanCfg.confirm, lorawanCfg.confirm_cnt);
     AT_LoRaWAN_setClass(lorawanCfg.class);
     AT_LoRaWAN_setPORT(lorawanCfg.port);
 
-    AT_LoRaWAN_setJOIN();
+    // AT_LoRaWAN_setJOIN();
     // AT_LoRaWAN_setCSMA();
     // AT_LoRaWAN_setBaudTimeout(50);
     // AT_LoRaWAN_getBaudTimeout();
     // AT_LoRaWAN_getCSMA();
 
     AT_LoRaWAN_saveEEPROM(); // 保存配置参数
-    LoRa_DelayMs(20);
+    LoRa_DelayMs(100);
 
-    rstLoRaWANModule(); // 复位模组
+    // rstLoRaWANModule(); // 复位模组
+    AT_LoRaWAN_systemReset();
     LoRa_DelayMs(20);
 
     AT_LoRaWAN_getCHMASK();
@@ -529,8 +539,8 @@ void LoRaWAN_JoinInit(void)
     case LoRaWAN_JOINEVENT_INIT:
         LoRaWAN.joinState = 0;
         setLoRaWANStatus(LoRaWAN_WAKE_STATUS); // 唤醒模块
-        setLoRaWANMode(LoRaWAN_CMD_MODE); // 配置进入命令模式
-        rstLoRaWANModule(); // 复位模组
+        setLoRaWANMode(LoRaWAN_CMD_MODE);      // 配置进入命令模式
+        rstLoRaWANModule();                    // 复位模组
         LoRa_DelayMs(20);
         setLoRaWANMode(LoRaWAN_PASSTHROUGH_MODE); // 配置进入透传模式
         LoRa_DelayMs(100);
@@ -544,7 +554,7 @@ void LoRaWAN_JoinInit(void)
             waitRegisterTick++;
             DEBUG_TRACE(LOG_TAG, "LoRaWAN Wait Enter In Net %d", waitRegisterTick);
             if (waitRegisterTick >= 600) { // 300秒
-                waitRegisterTick = 0; // 入网失败
+                waitRegisterTick = 0;      // 入网失败
 
                 /* 入网超时 */
                 DEBUG_TRACE(WARN_TAG, "LoRaWAN Enter In Net Timeout!");

@@ -145,7 +145,7 @@
         <SetRegEntry>
           <Number>0</Number>
           <Key>DLGTARM</Key>
-          <Name>(1010=-1,-1,-1,-1,0)(1007=-1,-1,-1,-1,0)(1008=1093,300,1469,536,0)(1009=711,118,969,706,1)(1012=-1,-1,-1,-1,0)</Name>
+          <Name>(1010=-1,-1,-1,-1,0)(1007=-1,-1,-1,-1,0)(1008=1093,300,1469,536,0)(1009=711,118,969,706,0)(1012=-1,-1,-1,-1,0)</Name>
         </SetRegEntry>
         <SetRegEntry>
           <Number>0</Number>
@@ -159,7 +159,7 @@
           <Type>0</Type>
           <LineNumber>410</LineNumber>
           <EnabledFlag>1</EnabledFlag>
-          <Address>134291372</Address>
+          <Address>134302948</Address>
           <ByteObject>0</ByteObject>
           <HtxType>0</HtxType>
           <ManyObjects>0</ManyObjects>
@@ -175,7 +175,7 @@
           <Type>0</Type>
           <LineNumber>399</LineNumber>
           <EnabledFlag>1</EnabledFlag>
-          <Address>134247652</Address>
+          <Address>134251990</Address>
           <ByteObject>0</ByteObject>
           <HtxType>0</HtxType>
           <ManyObjects>0</ManyObjects>
@@ -185,22 +185,6 @@
           <Filename>.\Drive\flash.c</Filename>
           <ExecCommand></ExecCommand>
           <Expression>\\LoRaWAN_ParkingSensor\Drive/flash.c\399</Expression>
-        </Bp>
-        <Bp>
-          <Number>2</Number>
-          <Type>0</Type>
-          <LineNumber>186</LineNumber>
-          <EnabledFlag>1</EnabledFlag>
-          <Address>134296474</Address>
-          <ByteObject>0</ByteObject>
-          <HtxType>0</HtxType>
-          <ManyObjects>0</ManyObjects>
-          <SizeOfObject>0</SizeOfObject>
-          <BreakByAccess>0</BreakByAccess>
-          <BreakIfRCount>1</BreakIfRCount>
-          <Filename>.\Drive\control_center.c</Filename>
-          <ExecCommand></ExecCommand>
-          <Expression>\\LoRaWAN_ParkingSensor\Drive/control_center.c\186</Expression>
         </Bp>
       </Breakpoint>
       <WatchWindow1>
